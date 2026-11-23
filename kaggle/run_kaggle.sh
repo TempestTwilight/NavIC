@@ -20,7 +20,7 @@ STAGING_DIR="/tmp/isro_kaggle_staging"
 # Slugs (adjust if needed)
 DATA_SLUG="isro-gnss-data"
 CODE_SLUG="isro-gnss-code"
-KERNEL_SLUG="isro-gnss-train"
+KERNEL_SLUG="isro-gnss-training-run"
 
 usage() {
   echo "Usage: $0 {setup|run|status|logs|pull}"
