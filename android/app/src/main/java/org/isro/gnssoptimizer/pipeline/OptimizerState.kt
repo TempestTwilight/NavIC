@@ -1,6 +1,8 @@
 package org.isro.gnssoptimizer.pipeline
 
 import org.isro.gnssoptimizer.model.RidgeModel
+import org.isro.gnssoptimizer.shadow.ShadowLogConfig
+import org.isro.gnssoptimizer.shadow.ShadowMetrics
 
 enum class PipelineStatus {
     PERMISSION_REQUIRED,
@@ -59,6 +61,10 @@ data class OptimizerUiState(
     // Stage 3: Top feature explanations
     val temporalTopFeatures: List<RidgeModel.FeatureContribution> = emptyList(),
     val orientationTopFeatures: List<RidgeModel.FeatureContribution> = emptyList(),
+
+    // Shadow Logging and Real-Time Evaluation
+    val shadowMetrics: ShadowMetrics = ShadowMetrics(),
+    val shadowConfig: ShadowLogConfig = ShadowLogConfig(),
 
     // Last update timestamp
     val lastUpdateEpochMs: Long = 0L

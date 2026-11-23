@@ -1,0 +1,445 @@
+package org.isro.gnssoptimizer.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import org.isro.gnssoptimizer.shadow.ShadowEvaluationPair
+import org.isro.gnssoptimizer.shadow.ShadowLogConfig
+import org.isro.gnssoptimizer.shadow.ShadowMetrics
+import java.util.Locale
+import kotlin.math.abs
+
+@Composable
+fun ShadowLoggingScreen(
+    metrics: ShadowMetrics,
+    config: ShadowLogConfig,
+    onConfigChanged: (ShadowLogConfig) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .background(BgDark)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        // ================= HEADER =================
+        item {
+            ShadowHeaderSection()
+        }
+
+        // ================= TOP METRICS CARDS =================
+        item {
+            ShadowSectionTitle("EVALUATION METRICS (VS PERSISTENCE)")
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "ROLLING RMSE",
+                    value = String.format(Locale.US, "%.2f", metrics.rollingRmseDb),
+                    unit = "dB-Hz",
+                    subtext = "Persistence: ${String.format(Locale.US, "%.2f", metrics.persistenceRmseDb)} dB"
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "ROLLING MAE",
+                    value = String.format(Locale.US, "%.2f", metrics.rollingMaeDb),
+                    unit = "dB-Hz",
+                    subtext = "Mean absolute error"
+                )
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "WIN RATE VS PERSIST",
+                    value = String.format(Locale.US, "%.1f%%", metrics.mlBeatsPersistencePct),
+                    unit = "",
+                    valueColor = if (metrics.mlBeatsPersistencePct >= 50.0) GreenSignal else YellowWarning,
+                    subtext = "ML err < persistence err"
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "REGRET REDUCTION",
+                    value = (if (metrics.meanRegretReductionDb >= 0) "+" else "") +
+                            String.format(Locale.US, "%.2f", metrics.meanRegretReductionDb),
+                    unit = "dB-Hz",
+                    valueColor = if (metrics.meanRegretReductionDb >= 0) GreenSignal else RedAlert,
+                    subtext = "Baseline target: +0.16 dB"
+                )
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "EVALUATED PAIRS",
+                    value = "${metrics.totalEvaluatedPairs}",
+                    unit = "pairs",
+                    subtext = "Completed ground-truth matches"
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "PENDING QUEUE",
+                    value = "${metrics.pendingQueueSize}",
+                    unit = "signals",
+                    subtext = "Awaiting 15s horizon"
+                )
+            }
+        }
+
+        // ================= CONTROLS / TOGGLES =================
+        item {
+            ShadowSectionTitle("LOGGING & EVALUATION CONTROLS")
+        }
+        item {
+            ControlsSection(config = config, onConfigChanged = onConfigChanged)
+        }
+
+        // ================= REAL-TIME FEED =================
+        item {
+            ShadowSectionTitle("REAL-TIME PREDICTION FEED (LAST ${metrics.recentPairs.size})")
+        }
+
+        if (metrics.recentPairs.isEmpty()) {
+            item {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    color = CardBg,
+                    shape = RoundedCornerShape(8.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(24.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (config.isEvaluationActive) {
+                                "Waiting for horizon window (15s) to match ground truth..."
+                            } else {
+                                "Shadow evaluation is currently paused."
+                            },
+                            color = TextSecondary,
+                            fontSize = 12.sp,
+                            fontFamily = FontFamily.Monospace
+                        )
+                    }
+                }
+            }
+        } else {
+            items(metrics.recentPairs) { pair ->
+                RealtimePairItem(pair = pair)
+            }
+        }
+    }
+}
+
+@Composable
+private fun ShadowHeaderSection() {
+    Column {
+        Text(
+            text = "SHADOW TELEMETRY",
+            color = TextPrimary,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 1.2.sp
+        )
+        Text(
+            text = "Real-time horizon matching & self-supervised dataset",
+            color = TextSecondary,
+            fontSize = 12.sp
+        )
+    }
+}
+
+@Composable
+private fun ShadowSectionTitle(title: String) {
+    Text(
+        text = title,
+        color = TextSecondary,
+        fontSize = 10.sp,
+        fontWeight = FontWeight.Bold,
+        letterSpacing = 0.8.sp,
+        modifier = Modifier.padding(top = 4.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun MetricCard(
+    modifier: Modifier = Modifier,
+    title: String,
+    value: String,
+    unit: String,
+    subtext: String,
+    valueColor: Color = TextPrimary
+) {
+    Surface(
+        modifier = modifier,
+        color = CardBg,
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Text(
+                text = title,
+                color = TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Row(verticalAlignment = Alignment.Bottom) {
+                Text(
+                    text = value,
+                    color = valueColor,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                if (unit.isNotEmpty()) {
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = unit,
+                        color = TextSecondary,
+                        fontSize = 11.sp,
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = subtext,
+                color = TextSecondary.copy(alpha = 0.8f),
+                fontSize = 10.sp
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlsSection(
+    config: ShadowLogConfig,
+    onConfigChanged: (ShadowLogConfig) -> Unit
+) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = CardBg,
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            ControlToggleRow(
+                title = "Shadow Evaluation Active",
+                description = "Match predictions at t+15s against ground truth",
+                checked = config.isEvaluationActive,
+                onCheckedChange = { onConfigChanged(config.copy(isEvaluationActive = it)) }
+            )
+            HorizontalDivider(color = CardBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
+            ControlToggleRow(
+                title = "CSV Logging to Disk",
+                description = "Export paired self-supervised dataset rows",
+                checked = config.isCsvLoggingEnabled,
+                onCheckedChange = { onConfigChanged(config.copy(isCsvLoggingEnabled = it)) }
+            )
+            HorizontalDivider(color = CardBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
+            ControlToggleRow(
+                title = "Raw GNSS Logging",
+                description = "Record full raw GNSS measurements for offline training",
+                checked = config.isRawGnssLoggingEnabled,
+                onCheckedChange = { onConfigChanged(config.copy(isRawGnssLoggingEnabled = it)) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun ControlToggleRow(
+    title: String,
+    description: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp)
+        ) {
+            Text(
+                text = title,
+                color = TextPrimary,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.SemiBold
+            )
+            Text(
+                text = description,
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = Color.Black,
+                checkedTrackColor = CyanAccent,
+                uncheckedThumbColor = TextSecondary,
+                uncheckedTrackColor = MutedBg
+            )
+        )
+    }
+}
+
+@Composable
+private fun RealtimePairItem(pair: ShadowEvaluationPair) {
+    val absError = abs(pair.errorDb)
+    val (badgeBg, badgeText, statusLabel) = when {
+        absError < 1.5 -> Triple(GreenSignal.copy(alpha = 0.15f), GreenSignal, "ACCURATE")
+        absError < 3.0 -> Triple(YellowWarning.copy(alpha = 0.15f), YellowWarning, "MODERATE")
+        else -> Triple(RedAlert.copy(alpha = 0.15f), RedAlert, "FADE MISSED")
+    }
+
+    val constName = getConstellationName(pair.signalKey.constellationType)
+    val satLabel = "$constName PRN ${pair.signalKey.svid}"
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = CardBg,
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = satLabel,
+                    color = TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Surface(
+                    color = badgeBg,
+                    shape = RoundedCornerShape(4.dp)
+                ) {
+                    Text(
+                        text = "$statusLabel: ${if (pair.errorDb >= 0) "+" else ""}${String.format(Locale.US, "%.1f", pair.errorDb)} dB",
+                        color = badgeText,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = FontFamily.Monospace,
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(8.dp))
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                ValueColumn(
+                    label = "INITIAL",
+                    value = String.format(Locale.US, "%.1f", pair.initialCn0)
+                )
+                ValueColumn(
+                    label = "PREDICTED",
+                    value = String.format(Locale.US, "%.1f", pair.predictedCn0),
+                    valueColor = CyanAccent
+                )
+                ValueColumn(
+                    label = "ACTUAL",
+                    value = String.format(Locale.US, "%.1f", pair.actualCn0)
+                )
+                ValueColumn(
+                    label = "PERSIST ERR",
+                    value = "${if (pair.persistenceErrorDb >= 0) "+" else ""}${String.format(Locale.US, "%.1f", pair.persistenceErrorDb)}",
+                    valueColor = TextSecondary
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ValueColumn(
+    label: String,
+    value: String,
+    valueColor: Color = TextPrimary
+) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = label,
+            color = TextSecondary,
+            fontSize = 9.sp,
+            fontWeight = FontWeight.Bold,
+            letterSpacing = 0.5.sp
+        )
+        Spacer(modifier = Modifier.height(2.dp))
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+private fun getConstellationName(type: Int): String {
+    return when (type) {
+        1 -> "GPS"
+        2 -> "SBAS"
+        3 -> "GLONASS"
+        4 -> "QZSS"
+        5 -> "BeiDou"
+        6 -> "Galileo"
+        7 -> "NavIC"
+        else -> "SAT"
+    }
+}

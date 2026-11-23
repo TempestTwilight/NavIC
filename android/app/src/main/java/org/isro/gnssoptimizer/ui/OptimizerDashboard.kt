@@ -25,17 +25,12 @@ fun OptimizerDashboard(
     state: OptimizerUiState,
     modifier: Modifier = Modifier
 ) {
-    Scaffold(
-        modifier = modifier.fillMaxSize(),
-        containerColor = BgDark
-    ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
             // ================= HEADER =================
             item {
                 HeaderSection(state)
@@ -135,7 +130,6 @@ fun OptimizerDashboard(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
-    }
 }
 
 @Composable

@@ -7,9 +7,23 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material3.*
+import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.core.content.ContextCompat
+
+enum class AppTab(val label: String) {
+    DASHBOARD("Dashboard"),
+    SHADOW_LOGGING("Shadow Mode")
+}
 
 class MainActivity : ComponentActivity() {
 
@@ -34,7 +48,70 @@ class MainActivity : ComponentActivity() {
         setContent {
             GnssOptimizerTheme {
                 val state by viewModel.uiState.collectAsState()
-                OptimizerDashboard(state = state)
+                var currentTab by remember { mutableStateOf(AppTab.DASHBOARD) }
+
+                Scaffold(
+                    modifier = Modifier.fillMaxSize(),
+                    containerColor = BgDark,
+                    bottomBar = {
+                        NavigationBar(
+                            containerColor = CardBg,
+                            contentColor = Color.White
+                        ) {
+                            NavigationBarItem(
+                                selected = currentTab == AppTab.DASHBOARD,
+                                onClick = { currentTab = AppTab.DASHBOARD },
+                                label = { Text(AppTab.DASHBOARD.label) },
+                                icon = {
+                                    Text(
+                                        text = "📡",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedTextColor = CyanAccent,
+                                    unselectedTextColor = TextSecondary,
+                                    indicatorColor = CyanAccent.copy(alpha = 0.2f)
+                                )
+                            )
+                            NavigationBarItem(
+                                selected = currentTab == AppTab.SHADOW_LOGGING,
+                                onClick = { currentTab = AppTab.SHADOW_LOGGING },
+                                label = { Text(AppTab.SHADOW_LOGGING.label) },
+                                icon = {
+                                    Text(
+                                        text = "📊",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+                                },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedTextColor = CyanAccent,
+                                    unselectedTextColor = TextSecondary,
+                                    indicatorColor = CyanAccent.copy(alpha = 0.2f)
+                                )
+                            )
+                        }
+                    }
+                ) { innerPadding ->
+                    when (currentTab) {
+                        AppTab.DASHBOARD -> {
+                            OptimizerDashboard(
+                                state = state,
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                        AppTab.SHADOW_LOGGING -> {
+                            ShadowLoggingScreen(
+                                metrics = state.shadowMetrics,
+                                config = state.shadowConfig,
+                                onConfigChanged = { newConfig ->
+                                    viewModel.updateShadowConfig(newConfig)
+                                },
+                                modifier = Modifier.padding(innerPadding)
+                            )
+                        }
+                    }
+                }
             }
         }
     }

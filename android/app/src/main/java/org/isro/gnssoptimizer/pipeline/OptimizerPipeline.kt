@@ -5,13 +5,20 @@ import org.isro.gnssoptimizer.gnss.SatelliteObservation
 import org.isro.gnssoptimizer.model.FeatureEngineering
 import org.isro.gnssoptimizer.model.RidgeModel
 import org.isro.gnssoptimizer.sensor.OrientationData
+import org.isro.gnssoptimizer.shadow.ShadowDiskLogger
+import org.isro.gnssoptimizer.shadow.ShadowEvaluationEngine
+import org.isro.gnssoptimizer.shadow.ShadowLogConfig
+import org.isro.gnssoptimizer.shadow.ShadowMetrics
 import kotlin.math.*
 
 class OptimizerPipeline(
-    private val gnssRepository: GnssRepository
+    private val gnssRepository: GnssRepository,
+    private val shadowDiskLogger: ShadowDiskLogger? = null
 ) {
     private val temporalModel = RidgeModel.createTemporalModel()
     private val orientationModel = RidgeModel.createOrientationModel()
+    val shadowEngine = ShadowEvaluationEngine()
+    @Volatile var shadowConfig: ShadowLogConfig = ShadowLogConfig()
 
     // 8 candidate yaw angles evaluated during optimization (matching training and full compass circle)
     private val candidateAngles = doubleArrayOf(0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
@@ -108,7 +115,33 @@ class OptimizerPipeline(
                 if (topTemporalContributors.isEmpty()) {
                     topTemporalContributors = temporalModel.topContributions(temporalFeatureBuffer, 3)
                 }
+
+                // If shadow evaluation is active, enqueue prediction for delayed ground-truth comparison
+                if (shadowConfig.isEvaluationActive) {
+                    shadowEngine.enqueuePrediction(
+                        signalKey = obs.signalKey,
+                        predictTimestampMs = nowMs,
+                        initialCn0 = obs.cn0DbHz,
+                        predictedDelta = predDelta,
+                        predictedCn0 = obs.cn0DbHz + predDelta
+                    )
+                }
             }
+        }
+
+        // Process shadow evaluation matching for ground truth observations arriving at this epoch
+        var currentShadowMetrics = ShadowMetrics()
+        if (shadowConfig.isEvaluationActive) {
+            val (updatedMetrics, matchedPairs) = shadowEngine.processEpoch(currentObs, nowMs)
+            currentShadowMetrics = updatedMetrics
+
+            if (shadowConfig.isCsvLoggingEnabled && matchedPairs.isNotEmpty() && shadowDiskLogger != null) {
+                shadowDiskLogger.logEvaluationPairs(matchedPairs)
+            }
+        }
+
+        if (shadowConfig.isRawGnssLoggingEnabled && shadowDiskLogger != null) {
+            shadowDiskLogger.logRawObservations(currentObs)
         }
 
         val deltaCn0 = if (validTemporalPredictions > 0) {
@@ -220,6 +253,8 @@ class OptimizerPipeline(
             candidates = candidateResults,
             temporalTopFeatures = topTemporalContributors,
             orientationTopFeatures = topOrientContributors,
+            shadowMetrics = currentShadowMetrics,
+            shadowConfig = shadowConfig,
             lastUpdateEpochMs = nowMs
         )
     }

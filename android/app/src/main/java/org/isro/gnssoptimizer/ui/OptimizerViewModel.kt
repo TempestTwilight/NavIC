@@ -13,12 +13,15 @@ import org.isro.gnssoptimizer.pipeline.OptimizerPipeline
 import org.isro.gnssoptimizer.pipeline.OptimizerUiState
 import org.isro.gnssoptimizer.pipeline.PipelineStatus
 import org.isro.gnssoptimizer.sensor.OrientationTracker
+import org.isro.gnssoptimizer.shadow.ShadowDiskLogger
+import org.isro.gnssoptimizer.shadow.ShadowLogConfig
 
 class OptimizerViewModel(application: Application) : AndroidViewModel(application) {
 
     private val gnssRepository = GnssRepository(application)
     private val orientationTracker = OrientationTracker(application)
-    private val pipeline = OptimizerPipeline(gnssRepository)
+    private val shadowDiskLogger = ShadowDiskLogger(application)
+    private val pipeline = OptimizerPipeline(gnssRepository, shadowDiskLogger)
 
     private val _uiState = MutableStateFlow(OptimizerUiState())
     val uiState: StateFlow<OptimizerUiState> = _uiState.asStateFlow()
@@ -61,6 +64,11 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
         orientationTracker.stop()
     }
 
+    fun updateShadowConfig(config: ShadowLogConfig) {
+        pipeline.shadowConfig = config
+        _uiState.value = _uiState.value.copy(shadowConfig = config)
+    }
+
     fun onPermissionDenied() {
         _uiState.value = _uiState.value.copy(
             status = PipelineStatus.PERMISSION_REQUIRED,
@@ -71,5 +79,6 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
     override fun onCleared() {
         super.onCleared()
         stopTracking()
+        shadowDiskLogger.close()
     }
 }
