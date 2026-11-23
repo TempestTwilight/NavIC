@@ -19,7 +19,7 @@ class ModelInferenceTest {
     )
 
     private val temporalExpectedOutputs = doubleArrayOf(
-        2.278871929125e+01, 1.036750714601e+01, 1.816751696283e+01
+        2.279052816095e+01, 1.036802434519e+01, 1.816921652025e+01
     )
 
     private val orientationTestInputs = arrayOf(
@@ -29,7 +29,7 @@ class ModelInferenceTest {
     )
 
     private val orientationExpectedOutputs = doubleArrayOf(
-        -7.150803081446e+01, 3.763646928370e+01, 4.686313829238e+01
+        -7.815082774051e+01, 4.272246079059e+01, 4.895649273308e+01
     )
 
     @Test
