@@ -41,7 +41,7 @@ fun ShadowLoggingScreen(
 
         // ================= TOP METRICS CARDS =================
         item {
-            ShadowSectionTitle("EVALUATION METRICS (VS PERSISTENCE)")
+            ShadowSectionTitle("TEMPORAL MODEL (15s HORIZON EVALUATION)")
         }
         item {
             Row(
@@ -106,6 +106,59 @@ fun ShadowLoggingScreen(
                     value = "${metrics.pendingQueueSize}",
                     unit = "signals",
                     subtext = "Awaiting 15s horizon"
+                )
+            }
+        }
+
+        // ================= ORIENTATION MODEL METRICS =================
+        item {
+            ShadowSectionTitle("ORIENTATION MODEL DIRECTIVITY (0s LAG)")
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "DIRECTIVITY RMSE",
+                    value = String.format(Locale.US, "%.2f", metrics.directivityRmseDb),
+                    unit = "dB",
+                    subtext = "Instantaneous gain error"
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "DIRECTIVITY MAE",
+                    value = String.format(Locale.US, "%.2f", metrics.directivityMaeDb),
+                    unit = "dB",
+                    subtext = "Samples: ${metrics.directivityPairsCount}"
+                )
+            }
+        }
+
+        item {
+            ShadowSectionTitle("TURN RECOMMENDATION COMPLIANCE")
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "TURNS COMPLIED",
+                    value = "${metrics.turnsCompliedCount} / ${metrics.turnsRecommendedCount}",
+                    unit = "turns",
+                    subtext = "Within 10s rotation window"
+                )
+                MetricCard(
+                    modifier = Modifier.weight(1f),
+                    title = "REALIZED GAIN",
+                    value = (if (metrics.meanRealizedTurnGainDb >= 0) "+" else "") +
+                            String.format(Locale.US, "%.2f", metrics.meanRealizedTurnGainDb),
+                    unit = "dB-Hz",
+                    valueColor = if (metrics.meanRealizedTurnGainDb >= 0) GreenSignal else RedAlert,
+                    subtext = "Pred: ${String.format(Locale.US, "%.2f", metrics.meanPredictedTurnGainDb)} dB"
                 )
             }
         }
