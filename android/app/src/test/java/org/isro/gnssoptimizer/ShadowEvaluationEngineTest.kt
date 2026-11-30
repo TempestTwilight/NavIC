@@ -57,6 +57,69 @@ class ShadowEvaluationEngineTest {
     }
 
     @Test
+    fun testEvaluateOrientationDirectivity() {
+        val engine = ShadowEvaluationEngine()
+        val key1 = SignalKey(1, 1, 1575420000L)
+        val key2 = SignalKey(1, 2, 1575420000L)
+        val obs = listOf(
+            createDummyObservation(1000L, key1, 30.0),
+            createDummyObservation(1000L, key2, 40.0)
+        ) // mean = 35.0, sat 1 actual rel = -5.0, sat 2 actual rel = +5.0
+        val preds = mapOf(key1 to -4.5, key2 to 4.0)
+        val pairs = engine.evaluateOrientationDirectivity(1000L, 0.0, preds, obs)
+        assertEquals(2, pairs.size)
+        // sat 1 error = -4.5 - (-5.0) = +0.5
+        assertEquals(0.5, pairs[0].errorDb, 1e-3)
+        // sat 2 error = 4.0 - 5.0 = -1.0
+        assertEquals(-1.0, pairs[1].errorDb, 1e-3)
+
+        val metrics = engine.currentMetrics
+        assertEquals(2L, metrics.directivityPairsCount)
+        // RMSE of [0.5, -1.0] = sqrt((0.25 + 1.0)/2) = sqrt(0.625) = ~0.7905
+        assertEquals(kotlin.math.sqrt(0.625), metrics.directivityRmseDb, 1e-3)
+        // MAE = (0.5 + 1.0)/2 = 0.75
+        assertEquals(0.75, metrics.directivityMaeDb, 1e-3)
+    }
+
+    @Test
+    fun testTurnRecommendationComplianceLifecycle() {
+        val engine = ShadowEvaluationEngine()
+        engine.onTurnRecommendationIssued(1000L, 90.0, 2.0, 25.0)
+
+        // Check midway (heading 30 deg, not turned yet)
+        val mid = engine.onDeviceOrientationUpdated(3000L, 30.0, 25.2)
+        org.junit.Assert.assertNull(mid)
+
+        // Check turned to 88 deg (within 15 deg tolerance, heading diff is 2 deg)
+        val completed = engine.onDeviceOrientationUpdated(5000L, 88.0, 27.5)
+        org.junit.Assert.assertNotNull(completed)
+        assertEquals(org.isro.gnssoptimizer.shadow.TurnStatus.COMPLIED, completed!!.status)
+        assertEquals(2.5, completed.realizedGainDb, 1e-3)
+        assertEquals(4000L, completed.durationMs)
+
+        val metrics = engine.currentMetrics
+        assertEquals(1L, metrics.turnsRecommendedCount)
+        assertEquals(1L, metrics.turnsCompliedCount)
+        assertEquals(2.0, metrics.meanPredictedTurnGainDb, 1e-3)
+        assertEquals(2.5, metrics.meanRealizedTurnGainDb, 1e-3)
+    }
+
+    @Test
+    fun testTurnRecommendationTimeout() {
+        val engine = ShadowEvaluationEngine()
+        engine.onTurnRecommendationIssued(1000L, 90.0, 2.0, 25.0)
+
+        // Past 10s window (12s total: 1000L + 12000L = 13000L)
+        val timedOut = engine.onDeviceOrientationUpdated(13000L, 10.0, 24.8)
+        org.junit.Assert.assertNotNull(timedOut)
+        assertEquals(org.isro.gnssoptimizer.shadow.TurnStatus.TIMED_OUT, timedOut!!.status)
+
+        val metrics = engine.currentMetrics
+        assertEquals(1L, metrics.turnsRecommendedCount)
+        assertEquals(0L, metrics.turnsCompliedCount)
+    }
+
+    @Test
     fun testPredictionEnqueueAndExactMatch() {
         val engine = ShadowEvaluationEngine(horizonMs = 15_000L, jitterToleranceMs = 1_500L)
         val key = SignalKey(constellationType = 1, svid = 14, carrierFrequencyHz = 1575420000L)
