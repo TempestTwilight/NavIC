@@ -28,6 +28,8 @@ class ShadowDiskLogger(
 ) {
     private sealed interface LogEntry {
         data class EvalRecord(val pair: ShadowEvaluationPair) : LogEntry
+        data class DirectivityRecord(val pair: OrientationDirectivityPair) : LogEntry
+        data class TurnRecord(val record: TurnRecommendationRecord) : LogEntry
         data class RawRecord(val obs: SatelliteObservation) : LogEntry
         object Flush : LogEntry
         object Close : LogEntry
@@ -36,6 +38,8 @@ class ShadowDiskLogger(
     private val entryChannel = Channel<LogEntry>(capacity = 2048)
 
     private var evalFileWriter: BufferedWriter? = null
+    private var dirFileWriter: BufferedWriter? = null
+    private var turnFileWriter: BufferedWriter? = null
     private var rawFileWriter: BufferedWriter? = null
     private var currentSessionDateStr: String = ""
 
@@ -72,6 +76,48 @@ class ShadowDiskLogger(
             return writer
         } catch (e: Exception) {
             Log.e(TAG, "Failed to initialize eval CSV writer", e)
+            return null
+        }
+    }
+
+    private fun ensureDirWriter(): BufferedWriter? {
+        if (dirFileWriter != null) return dirFileWriter
+        try {
+            if (currentSessionDateStr.isEmpty()) {
+                currentSessionDateStr = dateFormat.format(Date())
+            }
+            val file = File(getLogsDir(), "shadow_orientation_dir_${currentSessionDateStr}.csv")
+            val isNew = !file.exists() || file.length() == 0L
+            val writer = BufferedWriter(FileWriter(file, true))
+            if (isNew) {
+                writer.write("timestamp_ms,svid,constellation,heading,pred_rel_gain,actual_rel_gain,error_db\n")
+                writer.flush()
+            }
+            dirFileWriter = writer
+            return writer
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize orientation directivity CSV writer", e)
+            return null
+        }
+    }
+
+    private fun ensureTurnWriter(): BufferedWriter? {
+        if (turnFileWriter != null) return turnFileWriter
+        try {
+            if (currentSessionDateStr.isEmpty()) {
+                currentSessionDateStr = dateFormat.format(Date())
+            }
+            val file = File(getLogsDir(), "shadow_orientation_turns_${currentSessionDateStr}.csv")
+            val isNew = !file.exists() || file.length() == 0L
+            val writer = BufferedWriter(FileWriter(file, true))
+            if (isNew) {
+                writer.write("timestamp_ms,target_heading,predicted_gain_db,initial_mean_cn0,final_heading,realized_gain_db,duration_ms,status\n")
+                writer.flush()
+            }
+            turnFileWriter = writer
+            return writer
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to initialize orientation turns CSV writer", e)
             return null
         }
     }
@@ -114,6 +160,32 @@ class ShadowDiskLogger(
                             "${String.format(Locale.US, "%.2f", p.persistenceErrorDb)}\n"
                         )
                     }
+                    is LogEntry.DirectivityRecord -> {
+                        val writer = ensureDirWriter() ?: continue
+                        val d = entry.pair
+                        // format: timestamp_ms,svid,constellation,heading,pred_rel_gain,actual_rel_gain,error_db
+                        writer.write(
+                            "${d.timestampMs},${d.svid},${d.constellation}," +
+                            "${String.format(Locale.US, "%.1f", d.headingDeg)}," +
+                            "${String.format(Locale.US, "%.2f", d.predictedRelGainDb)}," +
+                            "${String.format(Locale.US, "%.2f", d.actualRelGainDb)}," +
+                            "${String.format(Locale.US, "%.2f", d.errorDb)}\n"
+                        )
+                    }
+                    is LogEntry.TurnRecord -> {
+                        val writer = ensureTurnWriter() ?: continue
+                        val t = entry.record
+                        // format: timestamp_ms,target_heading,predicted_gain_db,initial_mean_cn0,final_heading,realized_gain_db,duration_ms,status
+                        writer.write(
+                            "${t.timestampMs}," +
+                            "${String.format(Locale.US, "%.1f", t.targetHeadingDeg)}," +
+                            "${String.format(Locale.US, "%.2f", t.predictedGainDb)}," +
+                            "${String.format(Locale.US, "%.2f", t.initialMeanCn0)}," +
+                            "${String.format(Locale.US, "%.1f", t.finalHeadingDeg)}," +
+                            "${String.format(Locale.US, "%.2f", t.realizedGainDb)}," +
+                            "${t.durationMs},${t.status.name}\n"
+                        )
+                    }
                     is LogEntry.RawRecord -> {
                         val writer = ensureRawWriter() ?: continue
                         val o = entry.obs
@@ -128,6 +200,8 @@ class ShadowDiskLogger(
                     }
                     is LogEntry.Flush -> {
                         evalFileWriter?.flush()
+                        dirFileWriter?.flush()
+                        turnFileWriter?.flush()
                         rawFileWriter?.flush()
                     }
                     is LogEntry.Close -> {
@@ -159,6 +233,23 @@ class ShadowDiskLogger(
     }
 
     /**
+     * Non-blocking queue of orientation directivity pairs.
+     */
+    fun logOrientationDirectivityPairs(pairs: List<OrientationDirectivityPair>) {
+        if (pairs.isEmpty()) return
+        for (pair in pairs) {
+            entryChannel.trySend(LogEntry.DirectivityRecord(pair))
+        }
+    }
+
+    /**
+     * Non-blocking queue of orientation turn recommendation records.
+     */
+    fun logTurnRecord(record: TurnRecommendationRecord) {
+        entryChannel.trySend(LogEntry.TurnRecord(record))
+    }
+
+    /**
      * Non-blocking queue of raw satellite observations.
      */
     fun logRawObservations(observations: List<SatelliteObservation>) {
@@ -184,6 +275,18 @@ class ShadowDiskLogger(
             evalFileWriter?.close()
         } catch (_: Exception) {}
         evalFileWriter = null
+
+        try {
+            dirFileWriter?.flush()
+            dirFileWriter?.close()
+        } catch (_: Exception) {}
+        dirFileWriter = null
+
+        try {
+            turnFileWriter?.flush()
+            turnFileWriter?.close()
+        } catch (_: Exception) {}
+        turnFileWriter = null
 
         try {
             rawFileWriter?.flush()
