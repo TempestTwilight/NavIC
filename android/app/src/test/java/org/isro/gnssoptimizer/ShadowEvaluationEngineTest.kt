@@ -32,6 +32,31 @@ class ShadowEvaluationEngineTest {
     }
 
     @Test
+    fun testOrientationModelsInstantiation() {
+        val dirPair = org.isro.gnssoptimizer.shadow.OrientationDirectivityPair(
+            timestampMs = 1000L,
+            svid = 12,
+            constellation = 1,
+            headingDeg = 45.0,
+            predictedRelGainDb = 1.5,
+            actualRelGainDb = 1.2,
+            errorDb = 0.3
+        )
+        val turnRecord = org.isro.gnssoptimizer.shadow.TurnRecommendationRecord(
+            timestampMs = 1000L,
+            targetHeadingDeg = 90.0,
+            predictedGainDb = 2.1,
+            initialMeanCn0 = 28.5,
+            finalHeadingDeg = 88.0,
+            realizedGainDb = 1.9,
+            durationMs = 3500L,
+            status = org.isro.gnssoptimizer.shadow.TurnStatus.COMPLIED
+        )
+        assertEquals(0.3, dirPair.errorDb, 1e-4)
+        assertEquals(org.isro.gnssoptimizer.shadow.TurnStatus.COMPLIED, turnRecord.status)
+    }
+
+    @Test
     fun testPredictionEnqueueAndExactMatch() {
         val engine = ShadowEvaluationEngine(horizonMs = 15_000L, jitterToleranceMs = 1_500L)
         val key = SignalKey(constellationType = 1, svid = 14, carrierFrequencyHz = 1575420000L)

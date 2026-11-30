@@ -30,9 +30,47 @@ data class ShadowEvaluationPair(
 )
 
 /**
+ * Zero-lag instantaneous evaluation of antenna directivity prediction vs observed relative C/N0.
+ */
+data class OrientationDirectivityPair(
+    val timestampMs: Long,
+    val svid: Int,
+    val constellation: Int,
+    val headingDeg: Double,
+    val predictedRelGainDb: Double,
+    val actualRelGainDb: Double,
+    val errorDb: Double
+)
+
+/**
+ * Lifecycle status of an orientation turn guidance recommendation.
+ */
+enum class TurnStatus {
+    PENDING,
+    COMPLIED,
+    TIMED_OUT,
+    SUPERSEDED
+}
+
+/**
+ * Record tracking an issued orientation recommendation and physical user rotation.
+ */
+data class TurnRecommendationRecord(
+    val timestampMs: Long,
+    val targetHeadingDeg: Double,
+    val predictedGainDb: Double,
+    val initialMeanCn0: Double,
+    val finalHeadingDeg: Double,
+    val realizedGainDb: Double,
+    val durationMs: Long,
+    val status: TurnStatus
+)
+
+/**
  * Summary metrics of shadow evaluation over a rolling evaluation window.
  */
 data class ShadowMetrics(
+    // Temporal horizon metrics
     val totalEvaluatedPairs: Long = 0L,
     val pendingQueueSize: Int = 0,
     val rollingRmseDb: Double = 0.0,
@@ -40,7 +78,20 @@ data class ShadowMetrics(
     val persistenceRmseDb: Double = 0.0,
     val meanRegretReductionDb: Double = 0.0,
     val mlBeatsPersistencePct: Double = 0.0,
-    val recentPairs: List<ShadowEvaluationPair> = emptyList()
+    val recentPairs: List<ShadowEvaluationPair> = emptyList(),
+
+    // Orientation directivity metrics (zero-lag)
+    val directivityRmseDb: Double = 0.0,
+    val directivityMaeDb: Double = 0.0,
+    val directivityPairsCount: Long = 0L,
+    val recentDirectivityPairs: List<OrientationDirectivityPair> = emptyList(),
+
+    // Turn recommendation compliance metrics
+    val turnsRecommendedCount: Long = 0L,
+    val turnsCompliedCount: Long = 0L,
+    val meanPredictedTurnGainDb: Double = 0.0,
+    val meanRealizedTurnGainDb: Double = 0.0,
+    val recentTurnRecords: List<TurnRecommendationRecord> = emptyList()
 )
 
 /**
