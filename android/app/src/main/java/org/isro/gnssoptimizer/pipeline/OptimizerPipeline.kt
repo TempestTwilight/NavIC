@@ -2,6 +2,7 @@ package org.isro.gnssoptimizer.pipeline
 
 import org.isro.gnssoptimizer.gnss.GnssRepository
 import org.isro.gnssoptimizer.gnss.SatelliteObservation
+import org.isro.gnssoptimizer.gnss.SignalKey
 import org.isro.gnssoptimizer.model.FeatureEngineering
 import org.isro.gnssoptimizer.model.RidgeModel
 import org.isro.gnssoptimizer.sensor.OrientationData
@@ -162,6 +163,38 @@ class OptimizerPipeline(
         var candidateResults = emptyList<CandidateResult>()
         var topOrientContributors: List<RidgeModel.FeatureContribution> = emptyList()
 
+        // Directivity predictions for current orientation
+        val currentDirectivityPreds = HashMap<SignalKey, Double>()
+        for (obs in currentObs) {
+            buildOrientationFeatures(obs, orientation.azimuthDeg, orientationFeatureBuffer)
+            val predRelGain = orientationModel.predict(orientationFeatureBuffer)
+            currentDirectivityPreds[obs.signalKey] = predRelGain
+        }
+
+        if (shadowConfig.isEvaluationActive && currentDirectivityPreds.isNotEmpty()) {
+            val dirPairs = shadowEngine.evaluateOrientationDirectivity(
+                timestampMs = nowMs,
+                headingDeg = orientation.azimuthDeg,
+                predictions = currentDirectivityPreds,
+                epochObs = currentObs
+            )
+            if (shadowConfig.isCsvLoggingEnabled && dirPairs.isNotEmpty() && shadowDiskLogger != null) {
+                shadowDiskLogger.logOrientationDirectivityPairs(dirPairs)
+            }
+        }
+
+        // Update active turn recommendation lifecycle
+        if (shadowConfig.isEvaluationActive) {
+            val turnResult = shadowEngine.onDeviceOrientationUpdated(
+                timestampMs = nowMs,
+                currentHeadingDeg = orientation.azimuthDeg,
+                currentMeanCn0 = currentMeanCn0
+            )
+            if (shadowConfig.isCsvLoggingEnabled && turnResult != null && shadowDiskLogger != null) {
+                shadowDiskLogger.logTurnRecord(turnResult)
+            }
+        }
+
         var turnDirectionText = "Maintain Heading"
         var turnDegreesText = "0°"
         var instructionText = "Signal is optimal. No rotation needed."
@@ -223,10 +256,24 @@ class OptimizerPipeline(
                 turnDegreesText = "${if (deltaYaw > 0) "+" else "-"}${deg}°"
                 instructionText = "Rotate phone $dir by $deg° to face bearing ${bestYaw.roundToInt()}° (gain: +${String.format("%.1f", improvementDb)} dB-Hz)"
                 statusMessage = "Optimization complete: $instructionText"
+
+                if (shadowConfig.isEvaluationActive) {
+                    shadowEngine.onTurnRecommendationIssued(
+                        timestampMs = nowMs,
+                        targetHeadingDeg = bestYaw,
+                        predictedGainDb = improvementDb,
+                        currentMeanCn0 = currentMeanCn0
+                    )
+                }
             } else {
                 instructionText = "Current orientation is already near optimal."
                 statusMessage = "Orientation optimal for current sky view."
             }
+        }
+
+        // Fetch updated comprehensive shadow metrics
+        if (shadowConfig.isEvaluationActive) {
+            currentShadowMetrics = shadowEngine.currentMetrics
         }
 
         return OptimizerUiState(
