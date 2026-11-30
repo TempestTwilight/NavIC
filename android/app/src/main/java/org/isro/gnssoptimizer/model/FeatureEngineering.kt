@@ -9,9 +9,7 @@ object FeatureEngineering {
      * Matches Python: ((a - b + 180) % 360) - 180
      */
     fun circularDeltaDeg(a: Double, b: Double): Double {
-        val diff = (a - b + 180.0)
-        val modulo = ((diff % 360.0) + 360.0) % 360.0
-        return modulo - 180.0
+        return Math.IEEEremainder(a - b, 360.0)
     }
 
     /**

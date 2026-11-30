@@ -18,11 +18,8 @@ EXPERIMENTS = ["baseline", "hurdle", "ltr", "cross_device", "survival"]
 
 
 def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
     with open(path, "rb") as f:
-        for chunk in iter(lambda: f.read(65536), b""):
-            h.update(chunk)
-    return h.hexdigest()
+        return hashlib.file_digest(f, "sha256").hexdigest()
 
 
 def run_cmd(cmd: list[str], env: dict[str, str], fatal: bool = True) -> bool:
