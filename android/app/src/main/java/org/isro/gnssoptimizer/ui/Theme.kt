@@ -5,13 +5,13 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 
-val BgDark = Color(0xFF0B0F19)
-val CardBg = Color(0xFF161B26)
-val CardBorder = Color(0xFF283042)
-val CyanAccent = Color(0xFF38BDF8)
-val GreenSignal = Color(0xFF22C55E)
-val YellowWarning = Color(0xFFFACC15)
-val RedAlert = Color(0xFFF87171)
+val BgDark = Color(0xFF121216)
+val CardBg = Color(0xFF1E1E24)
+val CardBorder = Color(0xFF2D2D38)
+val CyanAccent = Color(0xFF00E5FF)
+val GreenSignal = Color(0xFF00E676)
+val YellowWarning = Color(0xFFFFEA00)
+val RedAlert = Color(0xFFFF5252)
 val TextPrimary = Color(0xFFF8FAFC)
 val TextSecondary = Color(0xFF94A3B8)
 val MutedBg = Color(0xFF1E2638)

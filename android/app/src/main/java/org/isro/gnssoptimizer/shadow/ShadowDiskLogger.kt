@@ -5,17 +5,22 @@ import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.cancel
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import org.isro.gnssoptimizer.gnss.SatelliteObservation
 import java.io.BufferedWriter
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.FileWriter
 import java.io.IOException
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.zip.ZipEntry
+import java.util.zip.ZipOutputStream
+import kotlin.coroutines.resume
+import kotlin.coroutines.suspendCoroutine
 
 /**
  * Thread-safe, non-blocking asynchronous disk logger for shadow evaluation pairs and raw GNSS data.
@@ -31,8 +36,8 @@ class ShadowDiskLogger(
         data class DirectivityRecord(val pair: OrientationDirectivityPair) : LogEntry
         data class TurnRecord(val record: TurnRecommendationRecord) : LogEntry
         data class RawRecord(val obs: SatelliteObservation) : LogEntry
-        object Flush : LogEntry
         object Close : LogEntry
+        class FlushAndAwait(val callback: (Unit) -> Unit) : LogEntry
     }
 
     private val entryChannel = Channel<LogEntry>(capacity = 2048)
@@ -198,11 +203,12 @@ class ShadowDiskLogger(
                             "${if (o.usedInFix) 1 else 0}\n"
                         )
                     }
-                    is LogEntry.Flush -> {
+                    is LogEntry.FlushAndAwait -> {
                         evalFileWriter?.flush()
                         dirFileWriter?.flush()
                         turnFileWriter?.flush()
                         rawFileWriter?.flush()
+                        entry.callback(Unit)
                     }
                     is LogEntry.Close -> {
                         closeWritersInternal()
@@ -259,8 +265,31 @@ class ShadowDiskLogger(
         }
     }
 
-    fun flush() {
-        entryChannel.trySend(LogEntry.Flush)
+    /**
+     * Flush every writer, then zip all CSVs in shadow_logs/ into one archive in the
+     * same folder and return it (null when nothing has been logged yet, audit §17 P3).
+     * Call off the UI thread: the zip work is plain IO.
+     */
+    suspend fun flushAndZipLogs(): File? {
+        // Channel order guarantees all queued records land on disk before the flush.
+        suspendCoroutine<Unit> { cont ->
+            entryChannel.trySend(LogEntry.FlushAndAwait { cont.resume(Unit) })
+        }
+        val dir = getLogsDir()
+        val csvs = dir.listFiles { f -> f.isFile && f.name.endsWith(".csv") && f.length() > 0L }
+            ?.sortedBy { it.name }
+            ?: return null
+        if (csvs.isEmpty()) return null
+        val stamp = dateFormat.format(Date())
+        val zipFile = File(dir, "shadow_logs_$stamp.zip")
+        ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
+            for (csv in csvs) {
+                zip.putNextEntry(ZipEntry(csv.name))
+                FileInputStream(csv).use { input -> input.copyTo(zip) }
+                zip.closeEntry()
+            }
+        }
+        return zipFile
     }
 
     fun close() {

@@ -25,6 +25,7 @@ fun ShadowLoggingScreen(
     metrics: ShadowMetrics,
     config: ShadowLogConfig,
     onConfigChanged: (ShadowLogConfig) -> Unit,
+    onExportClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -169,6 +170,9 @@ fun ShadowLoggingScreen(
         }
         item {
             ControlsSection(config = config, onConfigChanged = onConfigChanged)
+        }
+        item {
+            ExportLogsButton(onExportClick = onExportClick)
         }
 
         // ================= REAL-TIME FEED =================
@@ -494,5 +498,46 @@ private fun getConstellationName(type: Int): String {
         6 -> "Galileo"
         7 -> "NavIC"
         else -> "SAT"
+    }
+}
+
+// ================= CSV EXPORT (audit §17 P3) =================
+@Composable
+private fun ExportLogsButton(onExportClick: () -> Unit) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = CardBg,
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier.padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Text(
+                text = "EXPORT LOGS",
+                color = TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Text(
+                text = "Zip every shadow CSV on disk and share it.",
+                color = TextSecondary,
+                fontSize = 11.sp
+            )
+            OutlinedButton(
+                onClick = onExportClick,
+                modifier = Modifier.fillMaxWidth(),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    contentColor = CyanAccent,
+                    containerColor = CyanAccent.copy(alpha = 0.08f)
+                ),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
+                shape = RoundedCornerShape(8.dp)
+            ) {
+                Text("Share shadow logs (.zip)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+            }
+        }
     }
 }

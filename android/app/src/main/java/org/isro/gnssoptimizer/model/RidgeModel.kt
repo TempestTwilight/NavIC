@@ -50,7 +50,14 @@ class RidgeModel(
     /**
      * Compute top N most influential feature contributions for raw feature vector x.
      */
-    fun topContributions(x: DoubleArray, topN: Int = 3): List<FeatureContribution> {
+    fun topContributions(x: DoubleArray, topN: Int = 3): List<FeatureContribution> =
+        allContributions(x).take(topN)
+
+    /**
+     * All feature contributions for raw feature vector x, ranked by absolute
+     * contribution descending. Sum of contributions + intercept == predict(x).
+     */
+    fun allContributions(x: DoubleArray): List<FeatureContribution> {
         require(x.size == numFeatures) { "Input vector length ${x.size} != expected $numFeatures" }
         val contributions = ArrayList<FeatureContribution>(numFeatures)
 
@@ -61,7 +68,7 @@ class RidgeModel(
         }
 
         contributions.sortByDescending { it.absContribution }
-        return contributions.take(topN)
+        return contributions
     }
 
     companion object {

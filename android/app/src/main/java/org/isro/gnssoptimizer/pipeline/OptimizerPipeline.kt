@@ -25,17 +25,10 @@ class OptimizerPipeline(
     private val candidateAngles = doubleArrayOf(0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
 
     private var firstEpochTimestampMs: Long = 0L
-    private var lastOptimizationTimestampMs: Long = 0L
-    private val cooldownMs = 5000L // 5s hysteresis cooldown
 
     // Preallocated buffers for zero-allocation inference in hot loops
     private val temporalFeatureBuffer = DoubleArray(temporalModel.numFeatures)
     private val orientationFeatureBuffer = DoubleArray(orientationModel.numFeatures)
-
-    fun reset() {
-        firstEpochTimestampMs = 0L
-        lastOptimizationTimestampMs = 0L
-    }
 
     fun processEpoch(
         currentObs: List<SatelliteObservation>,
@@ -105,6 +98,7 @@ class OptimizerPipeline(
         var predDeltaSum = 0.0
         var validTemporalPredictions = 0
         var topTemporalContributors: List<RidgeModel.FeatureContribution> = emptyList()
+        var allTemporalContributors: List<RidgeModel.FeatureContribution> = emptyList()
 
         for (obs in currentObs) {
             val track = gnssRepository.tracks[obs.signalKey] ?: continue
@@ -114,7 +108,8 @@ class OptimizerPipeline(
                 validTemporalPredictions++
 
                 if (topTemporalContributors.isEmpty()) {
-                    topTemporalContributors = temporalModel.topContributions(temporalFeatureBuffer, 3)
+                    allTemporalContributors = temporalModel.allContributions(temporalFeatureBuffer)
+                    topTemporalContributors = allTemporalContributors.take(3)
                 }
 
                 // If shadow evaluation is active, enqueue prediction for delayed ground-truth comparison
@@ -162,6 +157,7 @@ class OptimizerPipeline(
         var improvementDb = 0.0
         var candidateResults = emptyList<CandidateResult>()
         var topOrientContributors: List<RidgeModel.FeatureContribution> = emptyList()
+        var allOrientContributors: List<RidgeModel.FeatureContribution> = emptyList()
 
         // Directivity predictions for current orientation
         val currentDirectivityPreds = HashMap<SignalKey, Double>()
@@ -245,7 +241,8 @@ class OptimizerPipeline(
             // Compute top orientation features for the best candidate
             if (currentObs.isNotEmpty()) {
                 buildOrientationFeatures(currentObs.first(), bestYaw, orientationFeatureBuffer)
-                topOrientContributors = orientationModel.topContributions(orientationFeatureBuffer, 3)
+                allOrientContributors = orientationModel.allContributions(orientationFeatureBuffer)
+                topOrientContributors = allOrientContributors.take(3)
             }
 
             if (abs(deltaYaw) > 10.0 && improvementDb >= 0.5) {
@@ -300,6 +297,11 @@ class OptimizerPipeline(
             candidates = candidateResults,
             temporalTopFeatures = topTemporalContributors,
             orientationTopFeatures = topOrientContributors,
+            temporalAllFeatures = allTemporalContributors,
+            orientationAllFeatures = allOrientContributors,
+            skyPoints = currentObs.map {
+                SkyPoint(it.azimuthDegrees, it.elevationDegrees, it.cn0DbHz, it.usedInFix)
+            },
             shadowMetrics = currentShadowMetrics,
             shadowConfig = shadowConfig,
             lastUpdateEpochMs = nowMs

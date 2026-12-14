@@ -1,6 +1,8 @@
 package org.isro.gnssoptimizer.ui
 
 import android.app.Application
+import android.content.Intent
+import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
@@ -8,6 +10,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.isro.gnssoptimizer.gnss.GnssRepository
 import org.isro.gnssoptimizer.pipeline.OptimizerPipeline
 import org.isro.gnssoptimizer.pipeline.OptimizerUiState
@@ -67,6 +70,41 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
     fun updateShadowConfig(config: ShadowLogConfig) {
         pipeline.shadowConfig = config
         _uiState.value = _uiState.value.copy(shadowConfig = config)
+    }
+
+    /**
+     * Zip every CSV in the shadow_logs folder and open the system share sheet
+     * (audit §17 P3). Runs off the UI thread; a no-op when nothing was logged.
+     */
+    fun shareShadowLogs() {
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            val zipFile = withContext(Dispatchers.IO) { shadowDiskLogger.flushAndZipLogs() }
+            if (zipFile == null) return@launch
+            val uri = try {
+                FileProvider.getUriForFile(
+                    app,
+                    "${app.packageName}.fileprovider",
+                    zipFile
+                )
+            } catch (e: Exception) {
+                return@launch
+            }
+            val intent = Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                putExtra(
+                    Intent.EXTRA_SUBJECT,
+                    "ISRO GNSS Optimizer shadow logs (${zipFile.name})"
+                )
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            app.startActivity(
+                Intent.createChooser(intent, "Share shadow logs").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+            )
+        }
     }
 
     fun onPermissionDenied() {

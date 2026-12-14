@@ -3,6 +3,8 @@ package org.isro.gnssoptimizer.pipeline
 import org.isro.gnssoptimizer.model.RidgeModel
 import org.isro.gnssoptimizer.shadow.ShadowLogConfig
 import org.isro.gnssoptimizer.shadow.ShadowMetrics
+import kotlin.math.cos
+import kotlin.math.sin
 
 enum class PipelineStatus {
     PERMISSION_REQUIRED,
@@ -24,6 +26,24 @@ data class CandidateResult(
     val angleDeg: Double,
     val meanCn0: Double
 )
+
+/**
+ * One satellite plotted on the sky compass: polar position from azimuth/elevation,
+ * marker radius encoded from C/N0. Pure projection, unit-testable without Compose.
+ */
+data class SkyPoint(
+    val azimuthDeg: Double,
+    val elevationDeg: Double,
+    val cn0DbHz: Double,
+    val usedInFix: Boolean
+) {
+    /** Unit-circle x (east) / y (north-up) for a top-down sky plot; center = zenith. */
+    fun unitXY(): Pair<Double, Double> {
+        val radius = (90.0 - elevationDeg.coerceIn(0.0, 90.0)) / 90.0
+        val azRad = Math.toRadians(azimuthDeg)
+        return Pair(radius * sin(azRad), radius * cos(azRad))
+    }
+}
 
 data class OptimizerUiState(
     val status: PipelineStatus = PipelineStatus.INITIALIZING,
@@ -61,6 +81,13 @@ data class OptimizerUiState(
     // Stage 3: Top feature explanations
     val temporalTopFeatures: List<RidgeModel.FeatureContribution> = emptyList(),
     val orientationTopFeatures: List<RidgeModel.FeatureContribution> = emptyList(),
+
+    // Full ranked breakdowns for the feature inspector (audit §15.2)
+    val temporalAllFeatures: List<RidgeModel.FeatureContribution> = emptyList(),
+    val orientationAllFeatures: List<RidgeModel.FeatureContribution> = emptyList(),
+
+    // Sky compass: one point per satellite in the current epoch (audit §15.1)
+    val skyPoints: List<SkyPoint> = emptyList(),
 
     // Shadow Logging and Real-Time Evaluation
     val shadowMetrics: ShadowMetrics = ShadowMetrics(),

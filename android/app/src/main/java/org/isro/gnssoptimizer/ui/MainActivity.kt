@@ -10,7 +10,6 @@ import androidx.activity.viewModels
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.*
-import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -18,6 +17,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.core.content.ContextCompat
 
 enum class AppTab(val label: String) {
@@ -63,9 +63,11 @@ class MainActivity : ComponentActivity() {
                                 onClick = { currentTab = AppTab.DASHBOARD },
                                 label = { Text(AppTab.DASHBOARD.label) },
                                 icon = {
+                                    // Decorative glyph only; the label carries the meaning.
                                     Text(
                                         text = "📡",
-                                        style = MaterialTheme.typography.titleMedium
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.clearAndSetSemantics { }
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
@@ -81,7 +83,8 @@ class MainActivity : ComponentActivity() {
                                 icon = {
                                     Text(
                                         text = "📊",
-                                        style = MaterialTheme.typography.titleMedium
+                                        style = MaterialTheme.typography.titleMedium,
+                                        modifier = Modifier.clearAndSetSemantics { }
                                     )
                                 },
                                 colors = NavigationBarItemDefaults.colors(
@@ -107,6 +110,7 @@ class MainActivity : ComponentActivity() {
                                 onConfigChanged = { newConfig ->
                                     viewModel.updateShadowConfig(newConfig)
                                 },
+                                onExportClick = { viewModel.shareShadowLogs() },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }

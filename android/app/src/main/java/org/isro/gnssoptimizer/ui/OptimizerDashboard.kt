@@ -1,15 +1,28 @@
 package org.isro.gnssoptimizer.ui
 
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -18,13 +31,21 @@ import org.isro.gnssoptimizer.model.RidgeModel
 import org.isro.gnssoptimizer.pipeline.OptimizerUiState
 import org.isro.gnssoptimizer.pipeline.PipelineStatus
 import org.isro.gnssoptimizer.pipeline.SignalQuality
+import org.isro.gnssoptimizer.pipeline.SkyPoint
+import kotlin.math.abs
+import kotlin.math.cos
 import kotlin.math.roundToInt
+import kotlin.math.sin
 
 @Composable
 fun OptimizerDashboard(
     state: OptimizerUiState,
     modifier: Modifier = Modifier
 ) {
+    // Feature inspector (audit §15.2): which breakdown, if any, is open. Local UI
+    // state only — the lists themselves live in OptimizerUiState.
+    var inspector by remember { mutableStateOf<InspectorKind?>(null) }
+
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -39,6 +60,15 @@ fun OptimizerDashboard(
             // ================= STATUS BANNER =================
             item {
                 StatusBanner(state)
+            }
+
+            // ================= SKY COMPASS (audit §15.1) =================
+            item {
+                SkyCompass(
+                    points = state.skyPoints,
+                    currentHeadingDeg = state.azimuthDeg,
+                    bestHeadingDeg = if (state.isDegradationPredicted) state.bestYawDeg else null
+                )
             }
 
             // ================= SECTION 1: CURRENT CONDITIONS =================
@@ -114,14 +144,16 @@ fun OptimizerDashboard(
                     FeatureContributionCard(
                         modifier = Modifier.weight(1f),
                         title = "Temporal Model",
-                        subtitle = "Predicting t+1s",
-                        features = state.temporalTopFeatures
+                        subtitle = "Predicting t+1s · tap for all",
+                        features = state.temporalTopFeatures,
+                        onClick = { inspector = InspectorKind.TEMPORAL }
                     )
                     FeatureContributionCard(
                         modifier = Modifier.weight(1f),
                         title = "Orientation Model",
-                        subtitle = "Physics Interaction",
-                        features = state.orientationTopFeatures
+                        subtitle = "Physics Interaction · tap for all",
+                        features = state.orientationTopFeatures,
+                        onClick = { inspector = InspectorKind.ORIENTATION }
                     )
                 }
             }
@@ -130,6 +162,24 @@ fun OptimizerDashboard(
                 Spacer(modifier = Modifier.height(24.dp))
             }
         }
+
+    // Full breakdown dialog (audit §15.2). Data may refresh under it every epoch;
+    // reading from state keeps it current and costs nothing extra.
+    val kind = inspector
+    if (kind != null) {
+        val features = when (kind) {
+            InspectorKind.TEMPORAL -> state.temporalAllFeatures
+            InspectorKind.ORIENTATION -> state.orientationAllFeatures
+        }
+        FeatureInspectorDialog(
+            title = when (kind) {
+                InspectorKind.TEMPORAL -> "Temporal Model — All Features"
+                InspectorKind.ORIENTATION -> "Orientation Model — All Features"
+            },
+            features = features,
+            onDismiss = { inspector = null }
+        )
+    }
 }
 
 @Composable
@@ -468,9 +518,13 @@ fun FeatureContributionCard(
     modifier: Modifier = Modifier,
     title: String,
     subtitle: String,
-    features: List<RidgeModel.FeatureContribution>
+    features: List<RidgeModel.FeatureContribution>,
+    onClick: () -> Unit = {}
 ) {
-    DashboardCard(modifier = modifier, title = title) {
+    DashboardCard(
+        modifier = modifier.clickable(enabled = features.isNotEmpty()) { onClick() },
+        title = title
+    ) {
         Text(text = subtitle, color = TextSecondary, fontSize = 10.sp)
         Spacer(modifier = Modifier.height(6.dp))
 
@@ -534,4 +588,185 @@ fun DashboardCard(
             content()
         }
     }
+}
+
+// ================= SKY COMPASS (audit §15.1) =================
+private enum class InspectorKind { TEMPORAL, ORIENTATION }
+
+/**
+ * Top-down sky plot: center = zenith (90° elevation), rim = horizon. Each satellite
+ * is a dot at its azimuth/elevation, radius scaled by C/N0; satellites used in the
+ * fix get a cyan ring. The white needle is the current heading, the cyan needle the
+ * model's best heading. Cardinal letters sit outside the rim.
+ */
+@Composable
+fun SkyCompass(
+    points: List<SkyPoint>,
+    currentHeadingDeg: Double,
+    bestHeadingDeg: Double?,
+    modifier: Modifier = Modifier
+) {
+    val inFixCount = points.count { it.usedInFix }
+    val facing = if (bestHeadingDeg != null) "best heading ${bestHeadingDeg.roundToInt()}°" else "no turn recommended"
+    DashboardCard(
+        modifier = modifier
+            .fillMaxWidth()
+            .semantics {
+                contentDescription =
+                    "Sky compass, ${points.size} satellites, $inFixCount in fix. " +
+                    "Current heading ${currentHeadingDeg.roundToInt()} degrees, $facing."
+            },
+        title = "Sky Compass"
+    ) {
+        Box(
+            modifier = Modifier.fillMaxWidth(),
+            contentAlignment = Alignment.Center
+        ) {
+            val diameter = 232.dp
+            Canvas(
+                modifier = Modifier
+                    .size(diameter)
+                    .clearAndSetSemantics { }
+            ) {
+                val center = Offset(size.width / 2f, size.height / 2f)
+                val radius = size.minDimension / 2f
+
+                // Elevation rings: zenith dot + 60°/30°/horizon.
+                listOf(0f, 0.333f, 0.667f, 1f).forEach { frac ->
+                    drawCircle(
+                        color = CardBorder,
+                        radius = radius * frac,
+                        center = center,
+                        style = Stroke(width = 1.dp.toPx())
+                    )
+                }
+                drawCircle(color = CardBorder, radius = 2.dp.toPx(), center = center)
+
+                // Best-heading needle (cyan), then current-heading needle (white).
+                fun drawNeedle(headingDeg: Double, color: Color, widthDp: Float) {
+                    val rad = Math.toRadians(headingDeg)
+                    val end = Offset(
+                        x = center.x + radius * sin(rad).toFloat(),
+                        y = center.y - radius * cos(rad).toFloat()
+                    )
+                    drawLine(color, center, end, strokeWidth = widthDp.dp.toPx())
+                }
+                if (bestHeadingDeg != null) drawNeedle(bestHeadingDeg, CyanAccent, 2f)
+                drawNeedle(currentHeadingDeg, TextPrimary, 1.5f)
+
+                // Satellite dots: radius encodes C/N0 (18→4dp … 50→9dp).
+                for (p in points) {
+                    val (ux, uy) = p.unitXY()
+                    val dotRadius = (4f + ((p.cn0DbHz - 18.0).coerceIn(0.0, 32.0) / 32.0 * 5.0)).dp.toPx()
+                    val offset = Offset(
+                        x = center.x + ux.toFloat() * radius,
+                        y = center.y - uy.toFloat() * radius
+                    )
+                    drawCircle(color = GreenSignal, radius = dotRadius, center = offset)
+                    if (p.usedInFix) {
+                        drawCircle(
+                            color = CyanAccent,
+                            radius = dotRadius + 2.dp.toPx(),
+                            center = offset,
+                            style = Stroke(width = 1.dp.toPx())
+                        )
+                    }
+                }
+            }
+            // Cardinal letters at the rim (N/E/S/W at 0/90/180/270).
+            Text("N", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopCenter))
+            Text("S", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.BottomCenter))
+            Text("E", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.CenterEnd))
+            Text("W", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.CenterStart))
+        }
+        Spacer(modifier = Modifier.height(8.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Text(
+                text = "● ${points.size} sats · ○ $inFixCount in fix",
+                color = TextSecondary,
+                fontSize = 10.sp
+            )
+            Text(
+                text = "HDG ${currentHeadingDeg.roundToInt()}°" +
+                    (bestHeadingDeg?.let { " → BEST ${it.roundToInt()}°" } ?: ""),
+                color = if (bestHeadingDeg != null) CyanAccent else TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+        }
+    }
+}
+
+// ================= FEATURE INSPECTOR (audit §15.2) =================
+@Composable
+private fun FeatureInspectorDialog(
+    title: String,
+    features: List<RidgeModel.FeatureContribution>,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = CardBg,
+        title = { Text(title, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold) },
+        text = {
+            if (features.isEmpty()) {
+                Text("Awaiting data...", color = TextSecondary, fontSize = 12.sp)
+            } else {
+                val maxAbs = features.maxOf { it.absContribution }.coerceAtLeast(0.01)
+                Column(
+                    modifier = Modifier.heightIn(max = 420.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    // ponytail: scrollable column (not LazyColumn) — ≤36 rows, dialog is small.
+                    val scrollState = rememberScrollState()
+                    Column(
+                        modifier = Modifier.verticalScroll(scrollState),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        for (f in features) {
+                            val color = if (f.isPositive) GreenSignal else RedAlert
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = f.name,
+                                    color = TextPrimary,
+                                    fontSize = 11.sp,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .width((36 * (f.absContribution / maxAbs)).dp.coerceIn(2.dp, 36.dp))
+                                        .height(8.dp)
+                                        .background(color.copy(alpha = 0.55f), RoundedCornerShape(2.dp))
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Text(
+                                    text = "${if (f.isPositive) "+" else "-"}${String.format("%.2f", f.absContribution)}",
+                                    color = color,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    fontFamily = FontFamily.Monospace
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) {
+                Text("Close", color = CyanAccent)
+            }
+        }
+    )
 }

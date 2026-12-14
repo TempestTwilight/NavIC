@@ -2,6 +2,7 @@ package org.isro.gnssoptimizer
 
 import org.isro.gnssoptimizer.model.FeatureEngineering
 import org.isro.gnssoptimizer.model.RidgeModel
+import org.isro.gnssoptimizer.pipeline.SkyPoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -78,5 +79,37 @@ class ModelInferenceTest {
         assertEquals(3, top.size)
         assertTrue("Rank 1 abs contribution should be >= Rank 2", top[0].absContribution >= top[1].absContribution)
         assertTrue("Rank 2 abs contribution should be >= Rank 3", top[1].absContribution >= top[2].absContribution)
+    }
+
+    @Test
+    fun testAllContributionsCompleteAndRanked() {
+        val input = temporalTestInputs[0]
+        val all = temporalModel.allContributions(input)
+        assertEquals(temporalModel.numFeatures, all.size)
+        // Ranked descending, and top-3 is a prefix of the full list.
+        assertTrue(all.zipWithNext().all { (a, b) -> a.absContribution >= b.absContribution })
+        assertEquals(all.take(3), temporalModel.topContributions(input, 3))
+        // Invariant the inspector relies on: contributions + intercept == prediction.
+        val sum = all.sumOf { it.contribution } + temporalModel.intercept
+        assertEquals(temporalModel.predict(input), sum, 1e-6)
+    }
+
+    @Test
+    fun testSkyPointProjection() {
+        // Zenith: center of the plot.
+        val zenith = SkyPoint(azimuthDeg = 123.0, elevationDeg = 90.0, cn0DbHz = 40.0, usedInFix = true)
+        assertEquals(0.0, zenith.unitXY().first, 1e-9)
+        assertEquals(0.0, zenith.unitXY().second, 1e-9)
+        // Horizon due north: top of the rim (y=+1, north-up convention).
+        val north = SkyPoint(0.0, 0.0, 40.0, false)
+        assertEquals(0.0, north.unitXY().first, 1e-9)
+        assertEquals(1.0, north.unitXY().second, 1e-9)
+        // Horizon due east: right of the rim.
+        val east = SkyPoint(90.0, 0.0, 40.0, false)
+        assertEquals(1.0, east.unitXY().first, 1e-9)
+        assertEquals(0.0, east.unitXY().second, 1e-9)
+        // Below-horizon elevation clamps to the rim instead of escaping the plot.
+        val below = SkyPoint(0.0, -20.0, 40.0, false)
+        assertEquals(1.0, below.unitXY().second, 1e-9)
     }
 }

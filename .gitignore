@@ -39,6 +39,7 @@ test.py
 # Project / planning files
 .codegraph/
 .planning/
+docs/superpowers/
 
 # Gradle internal caches
 android/.gradle/

@@ -40,10 +40,6 @@ class SatelliteTrack(val signalKey: SignalKey) {
         }
     }
 
-    val latest: SatelliteObservation? get() = history.lastOrNull()
-    val observationCount: Int get() = history.size
-    val durationMs: Long get() = if (history.size >= 2) history.last().timestampMs - history.first().timestampMs else 0L
-
     /**
      * Find the closest observation observed approximately lagMs earlier, within toleranceMs.
      */
