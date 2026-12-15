@@ -122,5 +122,72 @@ def test_output_schema():
     assert not missing, f"Missing columns: {missing}"
 
 
+
+    pytest.main([__file__, "-v"])
+
+
+def _merge_mod():
+    """Import the 01_merge_sessions module (not a valid identifier)."""
+    import importlib
+
+    return importlib.import_module("isro_project.01_merge_sessions")
+
+
+def test_sql_escape(tmp_path):
+    """sql_escape resolves the path and doubles embedded single quotes."""
+    m = _merge_mod()
+    assert m.sql_escape(tmp_path / "plain.parquet").endswith("plain.parquet")
+    tricky = tmp_path / "it's a file.parquet"
+    assert m.sql_escape(tricky).endswith("it''s a file.parquet")
+    assert "'" not in m.sql_escape(tricky).replace("''", "")
+
+
+def test_parse_device_id_header(tmp_path):
+    """_parse_device_id reads Manufacturer_Model from the first 15 lines."""
+    m = _merge_mod()
+    log = tmp_path / "gnss_log.txt"
+    log.write_text(
+        "# Version: 8.0\n"
+        "# Manufacturer: Google\n"  # pattern needs both on one line
+        "Manufacturer: Google Model: Pixel8\n"
+        "Status,1000,10,20\n"
+    )
+    assert m._parse_device_id(log) == "Google_Pixel8"
+
+    nohdr = tmp_path / "nohdr.txt"
+    nohdr.write_text("Status,1000\n" * 5)
+    assert m._parse_device_id(nohdr) == "unknown"
+    assert m._parse_device_id(tmp_path / "missing.txt") == "unknown"
+
+    deep = tmp_path / "deep.txt"
+    deep.write_text("\n" * 20 + "Manufacturer: X Model: Y\n" + "Status,1\n")
+    assert m._parse_device_id(deep) == "unknown"  # beyond the 15-line scan
+
+
+def test_build_device_time_intervals(tmp_path):
+    """Intervals come only from files with a parseable header + Status rows."""
+    m = _merge_mod()
+    good = tmp_path / "g.txt"
+    good.write_text(
+        "Manufacturer: Acme Model: Phone\n"
+        "Status,3000,x\n"
+        "Status,1000,x\n"
+        "Status,2000,x\n"
+        "Status,notanum,x\n"
+    )
+    bad = tmp_path / "b.txt"
+    bad.write_text("Status,9999,y\n")  # no header -> skipped
+
+    df = m.build_device_time_intervals(tmp_path)
+    assert len(df) == 1
+    row = df.iloc[0]
+    assert row["device_id"] == "Acme_Phone"
+    assert row["min_time"] == 1000 and row["max_time"] == 3000
+
+    empty = m.build_device_time_intervals(tmp_path / "nope")
+    assert len(empty) == 0
+    assert list(empty.columns) == ["device_id", "min_time", "max_time"]
+
+
 if __name__ == "__main__":
     pytest.main([__file__, "-v"])
