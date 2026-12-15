@@ -54,3 +54,5 @@ gnss-eda/Stats/scratch/
 .scratch/
 scratch/
 .commandcode/
+
+.tmp/
