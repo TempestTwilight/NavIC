@@ -12,31 +12,12 @@ Real device identity (Manufacturer_Model) is parsed from the '# Version:' header
 line of each raw Android GNSS Logger .txt file before ingestion.  The mapping is
 written to a side-table so DuckDB can attach it per session without loading raw
 CSVs into Python heap.
-
-Body-frame satellite vectors
-----------------------------
-Three body-frame components  (s_body_x, s_body_y, s_body_z)  are computed for
-every merged row using the rotation matrix derived from the phone's Euler angles
-at the matched IMU epoch.  This eliminates gimbal-lock singularities that arise
-when pitch approaches ±90° when using raw yaw/pitch/roll directly for the
-incidence angle dot-product.
-
-  R = Rz(yaw) · Ry(pitch) · Rx(roll)   (ZYX / Tait-Bryan convention)
-
-  s_enu = [cos(el)·sin(az), cos(el)·cos(az), sin(el)]ᵀ   (ENU)
-
-  s_body = Rᵀ · s_enu
-
-  s_body_x : satellite component along phone width  (left ← right)
-  s_body_y : satellite component along phone length (bottom ← top)
-  s_body_z : satellite component normal to screen   (front: +Z out of glass)
 """
 
 import re
 from pathlib import Path
 import logging
 import sys
-import numpy as np
 import pandas as pd
 import duckdb
 
@@ -90,23 +71,6 @@ def _parse_device_id(path: Path) -> str:
     except OSError:
         pass
     return "unknown"
-
-
-def build_device_id_map(raw_logs_dir: Path) -> dict[str, str]:
-    """Scan all .txt files under raw_logs_dir and return {stem: device_id}.
-
-    The stem of the log file (e.g. 'gnss_log_2026_10_22_09_46_38') is used as
-    a lookup key.  If multiple files share a stem (shouldn't happen), the last
-    one wins.
-    """
-    mapping: dict[str, str] = {}
-    if not raw_logs_dir.exists():
-        log.warning(f"Raw logs directory not found: {raw_logs_dir}")
-        return mapping
-    for txt in raw_logs_dir.rglob("*.txt"):
-        mapping[txt.stem] = _parse_device_id(txt)
-    log.info(f"Device ID map: {len(mapping)} logs → {set(mapping.values())}")
-    return mapping
 
 
 def build_device_time_intervals(raw_logs_dir: Path) -> pd.DataFrame:
@@ -178,84 +142,6 @@ def register_device_intervals(
 def sql_escape(path: Path) -> str:
     """Escape path for SQL string literal."""
     return str(path.resolve()).replace("'", "''")
-
-
-# ------------------------------------------------------------------ #
-#  Body-frame satellite vector computation                             #
-# ------------------------------------------------------------------ #
-
-
-def add_body_frame_vectors(df) -> "pd.DataFrame":
-    """Append  s_body_x / s_body_y / s_body_z  columns to a merged corpus DataFrame.
-
-    Inputs (must already exist as columns):
-        AzimuthDegrees, ElevationDegrees  – satellite sky position
-        yawDeg, pitchDeg, rollDeg         – phone Euler angles from OrientationDeg
-
-    The satellite unit vector in East-North-Up (ENU) coordinates is:
-
-        s_east  = cos(el) · sin(az)
-        s_north = cos(el) · cos(az)
-        s_up    = sin(el)
-
-    The rotation matrix from ENU (world) → body frame is:
-
-        R = Rz(yaw) · Ry(pitch) · Rx(roll)
-
-    Following Android's sensor Euler order (ZYX / Tait-Bryan), where:
-        yaw   φ : rotation about world Z (up)
-        pitch θ : rotation about intermediate Y
-        roll  ψ : rotation about body X
-
-        |cφcθ   cφsθsψ−sφcψ   cφsθcψ+sφsψ|
-    R = |sφcθ   sφsθsψ+cφcψ   sφsθcψ−cφsψ|
-        |−sθ    cθsψ           cθcψ        |
-
-    s_body = R · s_enu   (3-vector in phone body frame)
-
-      s_body_x : left ← right across screen
-      s_body_y : bottom ← top along screen
-      s_body_z : out of glass face (+) / into back (−)
-
-    Returns the DataFrame with three new float64 columns appended.
-    Rows with missing angle data are filled with NaN rather than dropped,
-    so the calling code can decide how to handle them.
-    """
-
-    az = np.deg2rad(df["AzimuthDegrees"].to_numpy(dtype=float))
-    el = np.deg2rad(df["ElevationDegrees"].to_numpy(dtype=float))
-    yaw = np.deg2rad(df["yawDeg"].to_numpy(dtype=float))
-    pit = np.deg2rad(df["pitchDeg"].to_numpy(dtype=float))
-    rol = np.deg2rad(df["rollDeg"].to_numpy(dtype=float))
-
-    # Satellite LOS unit vector in ENU
-    s_e = np.cos(el) * np.sin(az)
-    s_n = np.cos(el) * np.cos(az)
-    s_u = np.sin(el)
-
-    # Trig shorthand
-    cy, sy = np.cos(yaw), np.sin(yaw)
-    cp, sp = np.cos(pit), np.sin(pit)
-    cr, sr = np.cos(rol), np.sin(rol)
-
-    # Rows of R (world→body, ZYX Tait-Bryan)
-    r00 = cy * cp
-    r01 = cy * sp * sr - sy * cr
-    r02 = cy * sp * cr + sy * sr
-
-    r10 = sy * cp
-    r11 = sy * sp * sr + cy * cr
-    r12 = sy * sp * cr - cy * sr
-
-    r20 = -sp
-    r21 = cp * sr
-    r22 = cp * cr
-
-    df = df.copy()
-    df["s_body_x"] = np.clip(r00 * s_e + r01 * s_n + r02 * s_u, -1.0, 1.0)
-    df["s_body_y"] = np.clip(r10 * s_e + r11 * s_n + r12 * s_u, -1.0, 1.0)
-    df["s_body_z"] = np.clip(r20 * s_e + r21 * s_n + r22 * s_u, -1.0, 1.0)
-    return df
 
 
 def merge_parquet_sources(con: duckdb.DuckDBPyConnection):
