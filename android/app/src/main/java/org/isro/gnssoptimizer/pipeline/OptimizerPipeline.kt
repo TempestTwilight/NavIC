@@ -309,7 +309,7 @@ class OptimizerPipeline(
     }
 
     /**
-     * Build 46 temporal features exactly matching 02_future_model.py.
+     * Build 36 temporal features exactly matching 02_future_model.py.
      */
     private fun buildTemporalFeatures(
         obs: SatelliteObservation,
@@ -417,70 +417,21 @@ class OptimizerPipeline(
     }
 
     /**
-     * Build 24 orientation features exactly matching 02_orientation_model.py and 03_orientation_inference.py.
+     * Build 20 orientation features exactly matching ModelArtifacts.ORIENTATION_FEATURES.
+     * Delegates to FeatureEngineering.buildOrientationFeatures (flat-tilt candidate yaw).
      */
     private fun buildOrientationFeatures(
         obs: SatelliteObservation,
         targetYawDeg: Double,
         out: DoubleArray
     ) {
-        val (cosInc, incDeg) = FeatureEngineering.computeIncidenceAngle(
-            azimuthDeg = obs.azimuthDegrees,
+        val features = FeatureEngineering.buildOrientationFeatures(
             elevationDeg = obs.elevationDegrees,
-            yawDeg = targetYawDeg,
-            pitchDeg = 0.0, // Assumed flat phone per training and inference spec
-            rollDeg = 0.0
+            azimuthDeg = obs.azimuthDegrees,
+            carrierFrequencyHz = obs.signalKey.carrierFrequencyHz.toDouble(),
+            constellationType = obs.signalKey.constellationType,
+            targetYawDeg = targetYawDeg
         )
-
-        val elRad = Math.toRadians(obs.elevationDegrees)
-        val relAz = (obs.azimuthDegrees - targetYawDeg)
-        val relAzRad = Math.toRadians(relAz)
-
-        val elSin = sin(elRad)
-        val elCos = cos(elRad)
-        val isAboveHorizon = if (obs.elevationDegrees > 0) 1.0 else 0.0
-        val relAzSin = sin(relAzRad)
-        val relAzCos = cos(relAzRad)
-
-        val airmassSimple = FeatureEngineering.airmassSimple(obs.elevationDegrees)
-        val airmassKy = FeatureEngineering.airmassKY(obs.elevationDegrees)
-
-        val freqGhz = obs.signalKey.carrierFrequencyHz / 1e9
-        val freqLossDb = FeatureEngineering.freqLossDb(obs.signalKey.carrierFrequencyHz.toDouble())
-
-        val ctype = obs.signalKey.constellationType
-        val isGps = if (ctype == 1) 1.0 else 0.0
-        val isSbas = if (ctype == 2) 1.0 else 0.0
-        val isGlonass = if (ctype == 3) 1.0 else 0.0
-        val isQzss = if (ctype == 4) 1.0 else 0.0
-        val isBeidou = if (ctype == 5) 1.0 else 0.0
-        val isGalileo = if (ctype == 6) 1.0 else 0.0
-        val isNavic = if (ctype == 7) 1.0 else 0.0
-
-        val relAzXEl = relAzCos * elSin
-        val cosIncXAirmass = cosInc * airmassKy
-        val navicXAirmass = isNavic * airmassKy
-        val gpsXAirmass = isGps * airmassKy
-        val galileoXAirmass = isGalileo * airmassKy
-        val freqLossXElev = freqLossDb * elSin
-
-        // Order matching ModelArtifacts.ORIENTATION_FEATURES (17 features)
-        out[0] = cosInc
-        out[1] = elSin
-        out[2] = isAboveHorizon
-        out[3] = relAzSin
-        out[4] = relAzCos
-        out[5] = airmassKy
-        out[6] = freqLossDb
-        out[7] = isGps
-        out[8] = isSbas
-        out[9] = isGlonass
-        out[10] = isQzss
-        out[11] = isBeidou
-        out[12] = isGalileo
-        out[13] = isNavic
-        out[14] = relAzXEl
-        out[15] = cosIncXAirmass
-        out[16] = freqLossXElev
+        System.arraycopy(features, 0, out, 0, features.size)
     }
 }

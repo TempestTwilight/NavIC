@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Recompute the Kotlin unit-test expectations with the original joblib models.
 
-The Kotlin test file stores three 46-feature vectors and three 24-feature
+The Kotlin test file stores three 36-feature vectors and three 20-feature
 vectors plus the expected predictions.  This script loads the scikit-learn
 pipelines that produced ModelArtifacts.kt and checks the same vectors, so a
 failure isolates either an export error or a Kotlin arithmetic error.
