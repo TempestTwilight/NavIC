@@ -11,6 +11,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import NoReturn
 
 KAGGLE_INPUT = Path("/kaggle/input")
 WORKING_DIR = Path("/kaggle/working")
@@ -33,7 +34,7 @@ def run_cmd(cmd: list[str], env: dict[str, str], fatal: bool = True) -> bool:
     return True
 
 
-def fail_with_listing(msg: str) -> None:
+def fail_with_listing(msg: str) -> NoReturn:
     """Exit with an error and show what is actually mounted (can't inspect Kaggle's FS otherwise)."""
     print(f"ERROR: {msg}")
     print(f"Contents of {KAGGLE_INPUT} (first 100 entries):")

@@ -16,9 +16,9 @@ experiments/
 
 ## Data Sources (Read-Only)
 
-- **Raw GNSS data**: `/home/tempest/Documents/ISRO_Project/data/Raw_Logs/`
-- **Phase 1 typed parquet**: `/home/tempest/Documents/ISRO_Project/gnss-eda/Stats/scratch/typed/`
-- **Session metadata**: `/home/tempest/Documents/ISRO_Project/gnss-eda/Stats/scratch/sessions_meta.csv`
+- **Raw GNSS data**: `data/Raw_Logs/` (via `ISRO_RAW_LOGS_DIR`)
+- **Phase 1 typed parquet**: `gnss-eda/Stats/scratch/typed/`
+- **Session metadata**: `gnss-eda/Stats/scratch/sessions_meta.csv`
 
 ## Resource Constraints
 
