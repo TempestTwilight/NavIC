@@ -49,3 +49,8 @@ gnss-eda/Stats/scratch/
 
 # Result archives
 *.tar.xz
+
+# Agent scratch & tooling dirs
+.scratch/
+scratch/
+.commandcode/
