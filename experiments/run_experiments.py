@@ -9,7 +9,6 @@ Reports real results for:
   - Experiment E: Survival-weighted expected-value selection
 """
 
-import importlib
 import os
 from pathlib import Path
 import sys
@@ -35,20 +34,10 @@ PROJECT_ROOT = Path(
     os.environ.get("ISRO_PROJECT_ROOT", "/home/tempest/Documents/ISRO_Project")
 )
 sys.path.insert(0, str(PROJECT_ROOT / "src"))
+sys.path.insert(0, str(Path(__file__).parent))  # common, also under python -m
 
-from isro_project.config import (  # noqa: E402
-    HORIZON_MS,
-    MERGED_CORPUS,
-    RANDOM_STATE,
-    TARGET_TOLERANCE_MS,
-)
-
-future_mod = importlib.import_module("isro_project.02_future_model")
-SIGNAL_KEYS = future_mod.SIGNAL_KEYS
-add_static_features = future_mod.add_static_features
-add_lag_feature = future_mod.add_lag_feature
-circular_delta_deg = future_mod.circular_delta_deg
-signal_tuple = future_mod.signal_tuple
+from isro_project.config import RANDOM_STATE  # noqa: E402
+from common import FEATURE_COLS, load_and_preprocess_data  # noqa: E402
 
 print("=" * 75)
 print(" GNSS Signal Optimization Experiments A-E")
@@ -59,124 +48,9 @@ t0_total = time.time()
 # -------------------------------------------------------------
 # 1. LOAD & PREPARE DATA
 # -------------------------------------------------------------
-print("\n[1/6] Loading combined corpus...")
+print("\n[1/2] Loading & preprocessing combined corpus...")
 t0 = time.time()
-df = pd.read_parquet(MERGED_CORPUS)
-print(f"Loaded {len(df):,} rows ({time.time() - t0:.2f}s)")
-
-# Filter
-df = df[pd.to_numeric(df["Cn0DbHz"], errors="coerce") > 0].copy()
-if "CalibrationAccuracy" in df.columns:
-    df = df[pd.to_numeric(df["CalibrationAccuracy"], errors="coerce") == 3].copy()
-
-df["UnixTimeMillis"] = pd.to_numeric(df["UnixTimeMillis"], errors="coerce")
-df = df.dropna(subset=["UnixTimeMillis"] + SIGNAL_KEYS).copy()
-
-# Add static features
-df = add_static_features(df)
-df = df.sort_values(SIGNAL_KEYS + ["UnixTimeMillis"]).reset_index(drop=True)
-
-# Build lags
-print("\n[2/6] Building lag & temporal features...")
-t0 = time.time()
-for lag_ms, col in [
-    (1000, "cn0_lag_1s"),
-    (2000, "cn0_lag_2s"),
-    (5000, "cn0_lag_5s"),
-    (10000, "cn0_lag_10s"),
-]:
-    df = add_lag_feature(df, "Cn0DbHz", lag_ms, col)
-
-for lag_ms, col in [
-    (1000, "elevation_lag_1s"),
-    (5000, "elevation_lag_5s"),
-    (1000, "azimuth_lag_1s"),
-]:
-    source = "ElevationDegrees" if "elevation" in col else "AzimuthDegrees"
-    df = add_lag_feature(df, source, lag_ms, col)
-
-df["cn0_delta_1s"] = df["Cn0DbHz"] - df["cn0_lag_1s"]
-df["cn0_delta_2s"] = df["Cn0DbHz"] - df["cn0_lag_2s"]
-df["cn0_delta_5s"] = df["Cn0DbHz"] - df["cn0_lag_5s"]
-df["cn0_slope_1s"] = df["cn0_delta_1s"] / 1.0
-df["cn0_slope_5s"] = (df["Cn0DbHz"] - df["cn0_lag_5s"]) / 5.0
-df["elevation_delta_1s"] = df["ElevationDegrees"] - df["elevation_lag_1s"]
-df["elevation_delta_5s"] = df["ElevationDegrees"] - df["elevation_lag_5s"]
-df["azimuth_delta_1s"] = circular_delta_deg(df["AzimuthDegrees"], df["azimuth_lag_1s"])
-
-# Future target: t+15s
-print("\n[3/6] Building t+15s target...")
-t0 = time.time()
-target_left = df[SIGNAL_KEYS + ["UnixTimeMillis"]].copy()
-target_left["_orig_index"] = df.index.values
-target_left["target_time"] = target_left["UnixTimeMillis"] + HORIZON_MS
-target_left = target_left.sort_values(["target_time"] + SIGNAL_KEYS)
-
-target_right = df[SIGNAL_KEYS + ["UnixTimeMillis", "Cn0DbHz"]].copy()
-target_right = target_right.rename(
-    columns={"UnixTimeMillis": "future_time", "Cn0DbHz": "target_cn0_raw"}
-)
-target_right = target_right.sort_values(["future_time"] + SIGNAL_KEYS)
-
-future = pd.merge_asof(
-    target_left,
-    target_right,
-    left_on="target_time",
-    right_on="future_time",
-    by=SIGNAL_KEYS,
-    direction="forward",
-    tolerance=TARGET_TOLERANCE_MS,
-)
-
-matched_idx = future["_orig_index"].to_numpy()
-target_raw = np.full(len(df), np.nan, dtype=float)
-target_raw[matched_idx] = future["target_cn0_raw"].to_numpy()
-
-df["target_cn0_raw"] = target_raw
-df["target_delta_cn0"] = target_raw - df["Cn0DbHz"]
-df["is_fading"] = (df["target_delta_cn0"].abs() > 1.5).astype(float)
-
-# Filter complete cases
-feature_cols = [
-    "elevation_sin",
-    "rel_az_sin",
-    "rel_az_cos",
-    "airmass_ky",
-    "is_above_horizon",
-    "freq_loss_db",
-    "pitch_sin",
-    "pitch_cos",
-    "roll_sin",
-    "roll_cos",
-    "is_gps",
-    "is_sbas",
-    "is_glonass",
-    "is_galileo",
-    "is_beidou",
-    "is_qzss",
-    "is_navic",
-    "rel_az_x_el",
-    "freq_loss_x_elev",
-    "Cn0DbHz",
-    "BasebandCn0DbHz",
-    "cn0_lag_1s",
-    "cn0_lag_2s",
-    "cn0_lag_5s",
-    "cn0_lag_10s",
-    "cn0_delta_1s",
-    "cn0_delta_2s",
-    "cn0_delta_5s",
-    "cn0_slope_1s",
-    "cn0_slope_5s",
-    "elevation_lag_1s",
-    "elevation_lag_5s",
-    "azimuth_lag_1s",
-    "elevation_delta_1s",
-    "elevation_delta_5s",
-    "azimuth_delta_1s",
-]
-
-data = df.dropna(subset=feature_cols + ["target_delta_cn0", "target_cn0_raw"]).copy()
+data = load_and_preprocess_data()
 print(f"Complete cases: {len(data):,} ({time.time() - t0:.2f}s)")
 
 # Downsample for tractable multi-model run if large
@@ -186,13 +60,13 @@ if len(data) > SAMPLE_LIMIT:
     rng = np.random.default_rng(RANDOM_STATE)
     data = data.sample(n=SAMPLE_LIMIT, random_state=RANDOM_STATE).copy()
 
-X = data[feature_cols].astype(np.float32)
+X = data[FEATURE_COLS].astype(np.float32)
 y_delta = data["target_delta_cn0"].astype(np.float32)
 y_raw = data["target_cn0_raw"].astype(np.float32)
 y_fade = data["is_fading"].astype(np.float32)
 devices = data["device_id"]
 
-print("\n[4/6] Running Experiments...")
+print("\n[2/2] Running Experiments...")
 
 # -------------------------------------------------------------
 # EXPERIMENT A: Baseline Ridge + Proper Selection Regret
