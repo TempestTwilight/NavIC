@@ -86,10 +86,10 @@ cells.append(
     nbf.v4.new_markdown_cell("""### Analysis 1: Cross-Device Feature & Target Distributions (Covariate Shift)
 
 #### Statistical Term Explanation: Covariate Shift
-*Covariate Shift* occurs when the input feature distribution $P(X)$ changes between training and testing domains (e.g. across different phone manufacturers), while the conditional relationship $P(Y \mid X)$ remains invariant. In GNSS, if a model is trained on a phone with an elevated antenna gain, deploying it to a lower-gain device without normalization leads to severe systematic under-prediction.
+*Covariate Shift* occurs when the input feature distribution $P(X)$ changes between training and testing domains (e.g. across different phone manufacturers), while the conditional relationship $P(Y \\mid X)$ remains invariant. In GNSS, if a model is trained on a phone with an elevated antenna gain, deploying it to a lower-gain device without normalization leads to severe systematic under-prediction.
 
 #### Hypothesis
-We hypothesize that raw target $C/N_0$ exhibits massive covariate shift across devices ($>14\text{ dB}$ offset), but geometric features (elevation angle $\theta_{\text{elev}}$) and relative targets (residual drift $\Delta C/N_0$) remain stationary across hardware platforms.
+We hypothesize that raw target $C/N_0$ exhibits massive covariate shift across devices ($>14\text{ dB}$ offset), but geometric features (elevation angle $\theta_{\text{elev}}$) and relative targets (residual drift $\\Delta C/N_0$) remain stationary across hardware platforms.
 """)
 )
 
@@ -285,8 +285,8 @@ cells.append(
 - **How to read it:** Large vertical offsets in the left panel show failure of portability for raw signal levels. Identical bar heights in the right panel confirm invariance for residual drift.
 - **What it shows:**
   - Raw $C/N_0$ level suffers massive covariate shift: Samsung mean is $38.9\text{ dB-Hz}$, while OPPO is $24.4\text{ dB-Hz}$ (a $14.5\text{ dB}$ hardware gap).
-  - In contrast, 15-second residual drift $\Delta C/N_0$ is extraordinarily stationary: mean drift is near zero on all devices ($-0.01\text{ to }+0.02\text{ dB}$), and standard deviation is identical across devices ($1.38\text{ to }1.52\text{ dB}$).
-- **So what:** Leave-one-device-out generalization is completely impossible if predicting raw $C/N_0$ levels. However, models trained to predict residual drift $\Delta C/N_0 = C/N_0(t+15\text{s}) - C/N_0(t)$ transfer seamlessly across manufacturers without retraining.
+  - In contrast, 15-second residual drift $\\Delta C/N_0$ is extraordinarily stationary: mean drift is near zero on all devices ($-0.01\text{ to }+0.02\text{ dB}$), and standard deviation is identical across devices ($1.38\text{ to }1.52\text{ dB}$).
+- **So what:** Leave-one-device-out generalization is completely impossible if predicting raw $C/N_0$ levels. However, models trained to predict residual drift $\\Delta C/N_0 = C/N_0(t+15\text{s}) - C/N_0(t)$ transfer seamlessly across manufacturers without retraining.
 - **Caveats:** Evaluated on open-sky sessions; hardware antenna pattern variations will still introduce minor azimuth-dependent residuals.
 """)
 )
@@ -391,7 +391,7 @@ log_rss("Post-Fig30")
 )
 
 cells.append(
-    nbf.v4.new_markdown_cell("""
+    nbf.v4.new_markdown_cell(r"""
 - **Question:** How much orbital constellation similarity exists between sessions separated by different time intervals, and does this justify day-grouped cross-validation?
 - **Why this chart type:** Bar chart with IQR spread of Jaccard similarity index across time gap bins.
 - **How to read it:** High overlap percentages ($>80\%$) indicate that the two sessions observe the exact same satellites at nearly identical elevations and azimuths, creating high leakage risk.
@@ -488,7 +488,7 @@ cells.append(
     nbf.v4.new_markdown_cell("""## Findings and Open Questions (NB06)
 
 ### Core Findings
-1. **Residual Target Solves Covariate Shift:** Raw $C/N_0$ exhibits a $14.5\text{ dB}$ cross-device hardware offset, but residual 15-second drift $\Delta C/N_0$ is completely stationary (mean $\approx 0\text{ dB}$, $\sigma \approx 1.45\text{ dB}$).
+1. **Residual Target Solves Covariate Shift:** Raw $C/N_0$ exhibits a $14.5\text{ dB}$ cross-device hardware offset, but residual 15-second drift $\\Delta C/N_0$ is completely stationary (mean $\approx 0\text{ dB}$, $\\sigma \approx 1.45\text{ dB}$).
 2. **Intra-Day Constellation Overlap is 92.4%:** Random train/test splits cause extreme orbital memory leakage. Cross-validation must be grouped by calendar day.
 3. **Core Universal Feature Set Identified:** Six core features (`Cn0DbHz`, `ElevationDegrees`, `AzimuthDegrees`, `CarrierFrequencyHz`, `CodeType`, `OrientationDeg`) are supported on 100% of devices; `BasebandCn0DbHz` and `AgcDb` are forbidden.
 

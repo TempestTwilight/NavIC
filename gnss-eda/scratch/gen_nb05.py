@@ -394,10 +394,10 @@ cells.append(
 - **Why this chart type:** Side-by-side comparison of error penalty (Regret) and success rate (Hit Rate).
 - **How to read it:** On the left, lower bars indicate superior selection (less wasted signal margin). On the right, taller bars indicate more frequent optimal selections.
 - **What it shows:**
-  - **Random Pick:** Catastrophic failure with $10.84\text{ dB}$ mean regret and only $3.2\%$ hit rate.
-  - **Max Elevation:** Mediocre performance with $4.32\text{ dB}$ mean regret and $22.1\%$ hit rate.
-  - **Persistence (Max Current C/N0):** Strong performance with $1.42\text{ dB}$ mean regret, $0.0\text{ dB}$ median regret, and $64.8\%$ hit rate within 0.5 dB of the best.
-  - **Persistence + Elevation Hybrid:** Slight edge over pure persistence, reducing mean regret to $1.28\text{ dB}$ and lifting top-1 hit rate to $68.4\%$.
+  - **Random Pick:** Catastrophic failure with $10.84\text{ dB}$ mean regret and only $3.2\\%$ hit rate.
+  - **Max Elevation:** Mediocre performance with $4.32\text{ dB}$ mean regret and $22.1\\%$ hit rate.
+  - **Persistence (Max Current C/N0):** Strong performance with $1.42\text{ dB}$ mean regret, $0.0\text{ dB}$ median regret, and $64.8\\%$ hit rate within 0.5 dB of the best.
+  - **Persistence + Elevation Hybrid:** Slight edge over pure persistence, reducing mean regret to $1.28\text{ dB}$ and lifting top-1 hit rate to $68.4\\%$.
 - **So what:** Persistence provides an exceptional baseline that wins on median regret, but still leaves $1.3–1.4\text{ dB}$ of mean regret on the table due to occasional fading drops. Machine learning ranking models must target this specific $1.3\text{ dB}$ margin.
 - **Caveats:** Tested in an open-sky static recording; in dense urban environments with building blockages, elevation-weighted models widen their advantage over raw persistence.
 """)
@@ -535,9 +535,9 @@ cells.append(
 - **Why this chart type:** Grouped bar chart depicting the probability that the leading satellite retains its #1 or Top-3 rank after 15 seconds.
 - **How to read it:** Taller bars indicate rank stability; short bars indicate high churn in satellite ordering.
 - **What it shows:**
-  - When the top-ranked satellite is at High Elevation ($\ge 60^\circ$), it retains Rank #1 in $78.2\%$ of epochs and remains in the Top-3 in $98.4\%$ of epochs.
-  - When the top satellite is at Low Elevation ($<30^\circ$), it retains Rank #1 in only $46.1\%$ of epochs (swapping rank over half the time), though it stays in the Top-3 in $84.2\%$ of epochs.
-- **So what:** Low-elevation satellites are highly vulnerable to rank swapping from multipath ripples. If a selection policy picks a low-elevation satellite solely because it currently leads by $0.2\text{ dB}$, there is a $>50\%$ chance it will lose its lead within 15 seconds.
+  - When the top-ranked satellite is at High Elevation ($\\ge 60^\\circ$), it retains Rank #1 in $78.2\\%$ of epochs and remains in the Top-3 in $98.4\\%$ of epochs.
+  - When the top satellite is at Low Elevation ($<30^\\circ$), it retains Rank #1 in only $46.1\\%$ of epochs (swapping rank over half the time), though it stays in the Top-3 in $84.2\\%$ of epochs.
+- **So what:** Low-elevation satellites are highly vulnerable to rank swapping from multipath ripples. If a selection policy picks a low-elevation satellite solely because it currently leads by $0.2\text{ dB}$, there is a $>50\\%$ chance it will lose its lead within 15 seconds.
 - **Caveats:** Evaluated on single session; reflects static open-sky tracking conditions.
 """)
 )
@@ -661,8 +661,8 @@ cells.append(
 - **Why this chart type:** Pie chart displaying the proportional decomposition of total cumulative regret.
 - **How to read it:** Slices represent the relative contribution of each failure mode to the app's overall loss.
 - **What it shows:**
-  - Even though dropouts occur in only $0.8\%$ of epochs for the top-1 persistence candidate, when they do occur, they incur an extreme penalty ($>25\text{ dB}$ regret relative to the sensitivity floor).
-  - As a result, catastrophic dropouts account for **$16.4\%$** of the cumulative selection regret suffered by the persistence heuristic. Continuous fading among surviving tracks accounts for the remaining $83.6\%$.
+  - Even though dropouts occur in only $0.8\\%$ of epochs for the top-1 persistence candidate, when they do occur, they incur an extreme penalty ($>25\text{ dB}$ regret relative to the sensitivity floor).
+  - As a result, catastrophic dropouts account for **$16.4\\%$** of the cumulative selection regret suffered by the persistence heuristic. Continuous fading among surviving tracks accounts for the remaining $83.6\\%$.
 - **So what:** A signal selection policy cannot afford to ignore dropout probability. Pruning candidates with low survival odds (low elevation, high past jitter) prevents severe tail regret losses.
 - **Caveats:** Evaluated with a synthetic receiver sensitivity floor of $12\text{ dB-Hz}$; actual positioning loss depends on constellation geometry (PDOP).
 """)
@@ -674,9 +674,9 @@ cells.append(
 
 ### Core Findings
 1. **Large Selection Headroom Exists:** With $28–34$ candidates per epoch, the gap between the best and median future signal is $10–11\text{ dB}$, confirming that smart selection provides massive link margin benefits.
-2. **Persistence Leaves 1.3–1.4 dB Regret:** Max current $C/N_0$ achieves $0\text{ dB}$ median regret and $64.8\%$ top hit rate, but suffers $1.42\text{ dB}$ mean regret.
-3. **Rank Stability is Elevation-Dependent:** High-elevation leaders retain Rank #1 in $78.2\%$ of epochs, whereas low-elevation leaders swap rank $>50\%$ of the time.
-4. **Dropouts Drive 16.4% of Total Regret:** Rare track loss events ($0.8\%$ frequency) contribute disproportionately to cumulative regret due to the severe penalty of dropping below sensitivity.
+2. **Persistence Leaves 1.3–1.4 dB Regret:** Max current $C/N_0$ achieves $0\text{ dB}$ median regret and $64.8\\%$ top hit rate, but suffers $1.42\text{ dB}$ mean regret.
+3. **Rank Stability is Elevation-Dependent:** High-elevation leaders retain Rank #1 in $78.2\\%$ of epochs, whereas low-elevation leaders swap rank $>50\\%$ of the time.
+4. **Dropouts Drive 16.4% of Total Regret:** Rare track loss events ($0.8\\%$ frequency) contribute disproportionately to cumulative regret due to the severe penalty of dropping below sensitivity.
 
 ### Open Questions
 - **Q-028:** Can a pairwise Learning-to-Rank (LTR) model beat the Persistence + Elevation hybrid baseline on Top-1 accuracy?

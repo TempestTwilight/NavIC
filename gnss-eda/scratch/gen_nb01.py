@@ -216,7 +216,7 @@ cells.append(
     nbf.v4.new_markdown_cell("""### 2. Yaw vs FOP Heading Divergence Across Pitch Bins (Gimbal Lock Audit)
 
 #### Hypothesis
-We hypothesize that when the phone is held nearly flat ($|\\text{pitch}| < 20°$), Euler `yawDeg` and quaternion-derived `FOP.headingDegrees` agree closely (error $< 5°$). However, as $|\\text{pitch}| \\to 90°$ (upright/vertical posture), Euler angle decomposition encounters a mathematical singularity (gimbal lock), causing $|\Delta \\text{heading}| = |\\text{yaw} - \\text{heading}|$ to diverge sharply to $> 90°$.
+We hypothesize that when the phone is held nearly flat ($|\\text{pitch}| < 20°$), Euler `yawDeg` and quaternion-derived `FOP.headingDegrees` agree closely (error $< 5°$). However, as $|\\text{pitch}| \\to 90°$ (upright/vertical posture), Euler angle decomposition encounters a mathematical singularity (gimbal lock), causing $|\\Delta \\text{heading}| = |\\text{yaw} - \\text{heading}|$ to diverge sharply to $> 90°$.
 """)
 )
 

@@ -1,7 +1,7 @@
 [project]
 name = "isro-project"
 version = "0.1.0"
-description = "Add your description here"
+description = "GNSS C/N0 prediction research pipeline: merges raw GNSS logs with orientation, trains temporal and orientation models, evaluates counterfactual orientation selection, and ships a companion Android app."
 readme = "README.md"
 authors = [
     { name = "TempestTwilight", email = "240898001+TempestTwilight@users.noreply.github.com" }

@@ -494,7 +494,7 @@ cells.append(
     nbf.v4.new_markdown_cell("""### 5. Relative Azimuth vs $C/N_0$ Residual at Fixed Elevation Bands
 
 #### Hypothesis
-We hypothesize that at moderate elevation angles ($20°–50°$), satellites positioned in the forward azimuth hemisphere relative to the phone heading ($\Delta \\text{az} \\in [-90°, +90°]$) exhibit higher signal strength than satellites behind the phone.
+We hypothesize that at moderate elevation angles ($20°–50°$), satellites positioned in the forward azimuth hemisphere relative to the phone heading ($\\Delta \\text{az} \\in [-90°, +90°]$) exhibit higher signal strength than satellites behind the phone.
 """)
 )
 
@@ -588,7 +588,7 @@ cells.append(
     nbf.v4.new_markdown_cell("""### 6. Spearman Correlation Heatmap of Candidate Orientation Features
 
 #### Hypothesis
-We hypothesize that multi-frequency indicators, elevation representations ($\sin(\theta)$ vs airmass), and 3D body vector components contain strong collinearities ($|\rho| > 0.90$) that must be pruned before fitting linear models.
+We hypothesize that multi-frequency indicators, elevation representations ($\\sin(\theta)$ vs airmass), and 3D body vector components contain strong collinearities ($|\rho| > 0.90$) that must be pruned before fitting linear models.
 """)
 )
 
@@ -690,7 +690,7 @@ cells.append(
     nbf.v4.new_markdown_cell("""### 7. Binned Feature-vs-Target Curves for Top Candidate Features
 
 #### Hypothesis
-We hypothesize that $C/N_0$ exhibits distinct non-linear responses: concave saturation with $\sin(\theta_{\\text{elev}})$, convex decline with off-boresight angle, and asymptotic decay with airmass.
+We hypothesize that $C/N_0$ exhibits distinct non-linear responses: concave saturation with $\\sin(\theta_{\\text{elev}})$, convex decline with off-boresight angle, and asymptotic decay with airmass.
 """)
 )
 

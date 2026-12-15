@@ -15,7 +15,7 @@ cells = []
 
 # Intro Markdown Cell
 cells.append(
-    nbf.v4.new_markdown_cell("""# NB07: Mentor Story — The Physics, Pitfalls, and Machine Learning of Smartphone GNSS Optimization
+    nbf.v4.new_markdown_cell(r"""# NB07: Mentor Story — The Physics, Pitfalls, and Machine Learning of Smartphone GNSS Optimization
 
 ### Purpose & Executive Storyline
 This notebook tells the complete end-to-end project narrative for an engineering mentor or stakeholder who has not seen the raw data. It synthesizes findings from 95 raw GNSS Logger files (9.47 GB, 5.5 million measurements across 4 smartphone platforms).
@@ -136,7 +136,7 @@ cells.append(
     fig_name="18_cn0_t_vs_t15.png",
     title="7. The Persistence Barrier: The Physics of Open-Sky GNSS",
     takeaway="Current signal strength C/N0(t) explains 90.5% of variance at t+15s (r = 0.951), setting an exceptionally high baseline.",
-    details="Because orbital geometry changes slowly ($~15^\\circ$ per hour), open-sky GNSS signals follow a near-martingale random walk. Under standard MSE regression, predicting $\\hat{C/N_0}(t+15\\text{s}) = C/N_0(t)$ achieves a tiny MAE of $0.98\\text{ dB-Hz}$. To provide actual value, machine learning must predict **residual fading drift** ($\Delta C/N_0$) rather than raw signal level."
+    details="Because orbital geometry changes slowly ($~15^\\circ$ per hour), open-sky GNSS signals follow a near-martingale random walk. Under standard MSE regression, predicting $\\hat{C/N_0}(t+15\\text{s}) = C/N_0(t)$ achieves a tiny MAE of $0.98\\text{ dB-Hz}$. To provide actual value, machine learning must predict **residual fading drift** ($\\Delta C/N_0$) rather than raw signal level."
 )
 """)
 )

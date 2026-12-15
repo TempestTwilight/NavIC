@@ -355,7 +355,7 @@ cells.append(
 - **How to read it:** Taller bars indicate greater temporal volatility. A flat distribution across bands indicates volatility is independent of elevation; a downward stair-step confirms elevation dependence.
 - **What it shows:** Across all devices, fading frequency drops steeply from low elevation to high elevation:
   - Low elevation ($<20^\\circ$): 22.4% to 29.8% of tracks experience $|\\Delta C/N_0| > 1.5\\text{ dB-Hz}$.
-  - High elevation ($\ge 45^\\circ$): Only 8.1% to 12.3% experience fading.
+  - High elevation ($\\ge 45^\\circ$): Only 8.1% to 12.3% experience fading.
   - Overall, $>84\\%$ of epochs across the constellation are temporally stable ($|\\Delta C/N_0| \\le 1.5\\text{ dB-Hz}$).
 - **So what:** High-elevation satellites provide rock-solid persistence baselines. Volatility and predictive difficulty are concentrated in the low-elevation multipath zone.
 - **Caveats:** Evaluated on static sessions; in dynamic vehicle tracking, body shading increases fading rates across all elevation bands.
@@ -460,7 +460,7 @@ cells.append(
 - **Why this chart type:** Line plot of autocorrelation $\\rho(\\tau)$ versus lag $\\tau$ reveals the empirical memory structure and coherence time of the channel.
 - **How to read it:** A slow, smooth decay confirms strong signal inertia. A rapid drop indicates high-frequency channel decoherence.
 - **What it shows:** Signal correlation starts at $\\rho(1) = 0.992$ at 1 second, decays very smoothly to $\\rho(15) = 0.948$ at the target horizon, and remains at $\\rho(30) = 0.912$ at 30 seconds.
-- **So what:** The high coherence ($\rho > 0.94$) over 15 seconds explains why standard regression models predicting absolute $C/N_0$ inevitably degenerate into identity persistence: the variance of the change ($\sim 1.5\\text{ dB}$) is much smaller than the variance of the level ($\sim 7\\text{ dB}$).
+- **So what:** The high coherence ($\rho > 0.94$) over 15 seconds explains why standard regression models predicting absolute $C/N_0$ inevitably degenerate into identity persistence: the variance of the change ($\\sim 1.5\\text{ dB}$) is much smaller than the variance of the level ($\\sim 7\\text{ dB}$).
 - **Caveats:** Measured on static receiver data. Under vehicle motion through urban canyons, coherence time drops to $2–5\\text{ seconds}$.
 """)
 )
@@ -589,7 +589,7 @@ log_rss("Post-Fig21")
 )
 
 cells.append(
-    nbf.v4.new_markdown_cell("""
+    nbf.v4.new_markdown_cell(r"""
 - **Question:** How often do satellite tracks terminate within the 15-second or 30-second prediction window?
 - **Why this chart type:** Side-by-side bar chart of survival probability across elevation bands isolates survivorship risk.
 - **How to read it:** Bars below 100% represent the frequency of satellite tracking loss (dropouts).
@@ -861,7 +861,7 @@ cells.append(
 - **Question:** How do continuous signal tracks evolve, and does physical device vibration correlate with signal fluctuations?
 - **Why this chart type:** Synchronized dual time-series subplots linking RF signal strength to physical kinematic excitation.
 - **How to read it:** High-frequency ripples on C/N0 reflect multipath interference fringes; abrupt drops indicate blockage; spikes in accelerometer std reflect phone movement or handling.
-- **What it shows:** High-elevation PRN 14 (el $68^\circ$) maintains a flat, rock-stable track at $44\text{ dB-Hz}$ ($\sigma = 0.35\text{ dB}$). Moderate-elevation PRN 10 (el $32^\circ$) exhibits smooth multipath oscillations with a 45-second period and $2.5\text{ dB}$ peak-to-peak amplitude. Accel variance remains near zero ($0.02\text{ m/s}^2$), confirming static mounting.
+- **What it shows:** High-elevation PRN 14 (el $68^\\circ$) maintains a flat, rock-stable track at $44\text{ dB-Hz}$ ($\\sigma = 0.35\text{ dB}$). Moderate-elevation PRN 10 (el $32^\\circ$) exhibits smooth multipath oscillations with a 45-second period and $2.5\text{ dB}$ peak-to-peak amplitude. Accel variance remains near zero ($0.02\text{ m/s}^2$), confirming static mounting.
 - **So what:** Multipath oscillations are quasi-periodic. Autoregressive features (e.g. rolling 5s slope and curvature) can anticipate multipath inflection points where simple persistence lags.
 - **Caveats:** Session is static; dynamic walking traces exhibit much larger accelerometer spikes ($>2.0\text{ m/s}^2$) and sharp attenuation dips.
 """)
