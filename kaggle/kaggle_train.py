@@ -103,7 +103,9 @@ def main():
             fatal=False,
         )
         if not ok:
-            print("WARNING: requirements install failed; continuing with preinstalled packages.")
+            print(
+                "WARNING: requirements install failed; continuing with preinstalled packages."
+            )
     else:
         print("No requirements.txt found; using preinstalled packages.")
 

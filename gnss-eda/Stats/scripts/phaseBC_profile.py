@@ -154,7 +154,7 @@ def main(tables=None):
             for c in cols_of(path)
             if c[0] not in ("session", "line", "_extra_field_1")
         ]
-# Drop unused variable
+        # Drop unused variable
         # register as view name tbl
         con.execute(
             f"CREATE OR REPLACE VIEW {tbl} AS SELECT * FROM read_parquet('{path}')"

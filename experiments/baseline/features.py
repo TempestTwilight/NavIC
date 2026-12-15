@@ -10,8 +10,10 @@ import sys
 import duckdb
 import pandas as pd
 
+
 def tqdm(it, *args, **kwargs):
     return it
+
 
 # Add parent to path
 sys.path.insert(0, str(Path(__file__).parent.parent))

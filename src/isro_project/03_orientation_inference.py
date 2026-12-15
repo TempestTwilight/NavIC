@@ -234,9 +234,7 @@ def engineer_for_orientation(df: pd.DataFrame, target_yaw: float) -> np.ndarray:
 
     # Frequency features
     feat["freq_ghz"] = freq_vals / 1e9
-    feat["freq_loss_db"] = 20.0 * np.log10(
-        freq_vals / 1575420000.0
-    )
+    feat["freq_loss_db"] = 20.0 * np.log10(freq_vals / 1575420000.0)
 
     # Constellation indicators (numeric IDs)
     for ctype, name in [
