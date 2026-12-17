@@ -22,7 +22,9 @@ data class SatelliteObservation(
     val usedInFix: Boolean,
     val hasAlmanac: Boolean,
     val hasEphemeris: Boolean,
-    val signalCount: Int
+    val signalCount: Int,
+    val multipathIndicator: Int = 0,
+    val agcDb: Double? = null
 )
 
 /**

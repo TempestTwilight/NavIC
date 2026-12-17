@@ -94,6 +94,11 @@ class GnssRepository(private val context: Context) {
                 }
 
                 val key = SignalKey(constellation, svid, freqHz)
+                val agcDb = if (meas.hasAutomaticGainControlLevelDb()) {
+                    meas.automaticGainControlLevelDb
+                } else {
+                    null
+                }
                 val obs = SatelliteObservation(
                     timestampMs = nowMs,
                     signalKey = key,
@@ -104,7 +109,9 @@ class GnssRepository(private val context: Context) {
                     usedInFix = status.usedInFix,
                     hasAlmanac = status.hasAlmanac,
                     hasEphemeris = status.hasEphemeris,
-                    signalCount = rawMeasurements.size
+                    signalCount = rawMeasurements.size,
+                    multipathIndicator = meas.multipathIndicator,
+                    agcDb = agcDb
                 )
 
                 val track = tracks.getOrPut(key) { SatelliteTrack(key) }
