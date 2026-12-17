@@ -9,7 +9,14 @@ import android.os.Looper
 import android.util.Log
 import java.util.concurrent.ConcurrentHashMap
 
-class GnssRepository(private val context: Context) {
+interface GnssDataSource {
+    val tracks: Map<SignalKey, SatelliteTrack>
+    val totalSatellitesInView: Int
+    val totalSatellitesWithMeasurements: Int
+    val totalSatellitesUsedInFix: Int
+}
+
+class GnssRepository(private val context: Context) : GnssDataSource {
 
     private val locationManager = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -24,11 +31,11 @@ class GnssRepository(private val context: Context) {
     )
 
     private val statusCache = ConcurrentHashMap<Pair<Int, Int>, StatusInfo>()
-    val tracks = ConcurrentHashMap<SignalKey, SatelliteTrack>()
+    override val tracks = ConcurrentHashMap<SignalKey, SatelliteTrack>()
 
-    @Volatile var totalSatellitesInView: Int = 0
-    @Volatile var totalSatellitesUsedInFix: Int = 0
-    @Volatile var totalSatellitesWithMeasurements: Int = 0
+    @Volatile override var totalSatellitesInView: Int = 0
+    @Volatile override var totalSatellitesUsedInFix: Int = 0
+    @Volatile override var totalSatellitesWithMeasurements: Int = 0
     @Volatile var isGnssActive: Boolean = false
 
     var onEpochReceived: ((List<SatelliteObservation>) -> Unit)? = null

@@ -49,6 +49,10 @@ data class OptimizerUiState(
     val status: PipelineStatus = PipelineStatus.INITIALIZING,
     val statusMessage: String = "Initializing GNSS observation window...",
     val bufferProgressSeconds: Int = 0, // 0 to 30
+    val environmentCondition: EnvironmentCondition = EnvironmentCondition.OBSTRUCTED,
+    val environmentDetail: String = "Acquiring GNSS signals...",
+    val lagWarmupSeconds: Int = 0, // 0 to 10
+    val isLagHistoryReady: Boolean = false,
 
     // Current orientation
     val azimuthDeg: Double = 0.0,

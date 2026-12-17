@@ -1,6 +1,6 @@
 package org.isro.gnssoptimizer.pipeline
 
-import org.isro.gnssoptimizer.gnss.GnssRepository
+import org.isro.gnssoptimizer.gnss.GnssDataSource
 import org.isro.gnssoptimizer.gnss.SatelliteObservation
 import org.isro.gnssoptimizer.gnss.SignalKey
 import org.isro.gnssoptimizer.model.FeatureEngineering
@@ -13,7 +13,7 @@ import org.isro.gnssoptimizer.shadow.ShadowMetrics
 import kotlin.math.*
 
 class OptimizerPipeline(
-    private val gnssRepository: GnssRepository,
+    private val gnssRepository: GnssDataSource,
     private val shadowDiskLogger: ShadowDiskLogger? = null
 ) {
     private val temporalModel = RidgeModel.createTemporalModel()
@@ -25,6 +25,7 @@ class OptimizerPipeline(
     private val candidateAngles = doubleArrayOf(0.0, 45.0, 90.0, 135.0, 180.0, 225.0, 270.0, 315.0)
 
     private var firstEpochTimestampMs: Long = 0L
+    private var lastMeasurementTimestampMs: Long = 0L
 
     // Preallocated buffers for zero-allocation inference in hot loops
     private val temporalFeatureBuffer = DoubleArray(temporalModel.numFeatures)
@@ -32,24 +33,40 @@ class OptimizerPipeline(
 
     fun processEpoch(
         currentObs: List<SatelliteObservation>,
-        orientation: OrientationData
+        orientation: OrientationData,
+        nowMs: Long = System.currentTimeMillis()
     ): OptimizerUiState {
-        val nowMs = System.currentTimeMillis()
         if (firstEpochTimestampMs == 0L) {
             firstEpochTimestampMs = nowMs
         }
+        if (currentObs.isNotEmpty()) {
+            lastMeasurementTimestampMs = nowMs
+        }
 
-        val elapsedBufferSeconds = ((nowMs - firstEpochTimestampMs) / 1000L).toInt().coerceIn(0, 30)
+        val lagWarmupSeconds = ((nowMs - firstEpochTimestampMs) / 1000L).toInt().coerceIn(0, 10)
+        val isLagHistoryReady = lagWarmupSeconds >= 10
+        val elapsedBufferSeconds = if (isLagHistoryReady) 30 else (lagWarmupSeconds * 3).coerceIn(0, 29)
+        val secondsWithoutMeas = if (lastMeasurementTimestampMs == 0L) {
+            (nowMs - firstEpochTimestampMs) / 1000L
+        } else {
+            (nowMs - lastMeasurementTimestampMs) / 1000L
+        }
 
         val visibleCount = gnssRepository.totalSatellitesInView
         val measuredCount = gnssRepository.totalSatellitesWithMeasurements
         val fixCount = gnssRepository.totalSatellitesUsedInFix
 
+        val env = EnvironmentClassifier.classify(currentObs, visibleCount, fixCount, secondsWithoutMeas)
+
         if (currentObs.isEmpty()) {
             return OptimizerUiState(
                 status = PipelineStatus.INSUFFICIENT_DATA,
-                statusMessage = "Waiting for GNSS satellite measurements...",
+                statusMessage = env.detail,
                 bufferProgressSeconds = elapsedBufferSeconds,
+                environmentCondition = env.condition,
+                environmentDetail = env.detail,
+                lagWarmupSeconds = lagWarmupSeconds,
+                isLagHistoryReady = isLagHistoryReady,
                 azimuthDeg = orientation.azimuthDeg,
                 pitchDeg = orientation.pitchDeg,
                 rollDeg = orientation.rollDeg,
@@ -74,12 +91,16 @@ class OptimizerPipeline(
             else -> SignalQuality.POOR
         }
 
-        // Initial 30s observation buffer gate
-        if (elapsedBufferSeconds < 30) {
+        // Initial 10s lag-history warmup gate
+        if (lagWarmupSeconds < 10) {
             return OptimizerUiState(
                 status = PipelineStatus.INITIALIZING,
-                statusMessage = "Buffering observation window (${elapsedBufferSeconds}s / 30s)...",
+                statusMessage = "Building 10s signal history (${lagWarmupSeconds}s / 10s) · ${env.condition.label}",
                 bufferProgressSeconds = elapsedBufferSeconds,
+                environmentCondition = env.condition,
+                environmentDetail = env.detail,
+                lagWarmupSeconds = lagWarmupSeconds,
+                isLagHistoryReady = false,
                 azimuthDeg = orientation.azimuthDeg,
                 pitchDeg = orientation.pitchDeg,
                 rollDeg = orientation.rollDeg,
@@ -277,6 +298,10 @@ class OptimizerPipeline(
             status = currentStatus,
             statusMessage = statusMessage,
             bufferProgressSeconds = 30,
+            environmentCondition = env.condition,
+            environmentDetail = env.detail,
+            lagWarmupSeconds = 10,
+            isLagHistoryReady = true,
             azimuthDeg = orientation.azimuthDeg,
             pitchDeg = orientation.pitchDeg,
             rollDeg = orientation.rollDeg,

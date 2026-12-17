@@ -6,6 +6,8 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -28,6 +30,7 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _uiState = MutableStateFlow(OptimizerUiState())
     val uiState: StateFlow<OptimizerUiState> = _uiState.asStateFlow()
+    private var watchdogJob: Job? = null
 
     init {
         orientationTracker.onOrientationChanged = { orient ->
@@ -60,9 +63,23 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
     fun startTracking() {
         orientationTracker.start()
         gnssRepository.start()
+        watchdogJob?.cancel()
+        watchdogJob = viewModelScope.launch(Dispatchers.Default) {
+            while (true) {
+                delay(1000L)
+                val now = System.currentTimeMillis()
+                val last = _uiState.value.lastUpdateEpochMs
+                if (last == 0L || (now - last) >= 1500L) {
+                    val newState = pipeline.processEpoch(emptyList(), orientationTracker.currentOrientation, now)
+                    _uiState.value = newState
+                }
+            }
+        }
     }
 
     fun stopTracking() {
+        watchdogJob?.cancel()
+        watchdogJob = null
         gnssRepository.stop()
         orientationTracker.stop()
     }
