@@ -28,6 +28,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.isro.gnssoptimizer.model.RidgeModel
+import org.isro.gnssoptimizer.pipeline.EnvironmentCondition
 import org.isro.gnssoptimizer.pipeline.OptimizerUiState
 import org.isro.gnssoptimizer.pipeline.PipelineStatus
 import org.isro.gnssoptimizer.pipeline.SignalQuality
@@ -45,6 +46,7 @@ fun OptimizerDashboard(
     // Feature inspector (audit §15.2): which breakdown, if any, is open. Local UI
     // state only — the lists themselves live in OptimizerUiState.
     var inspector by remember { mutableStateOf<InspectorKind?>(null) }
+    var showDiagnostics by remember { mutableStateOf(false) }
 
     LazyColumn(
         modifier = modifier
@@ -57,104 +59,89 @@ fun OptimizerDashboard(
                 HeaderSection(state)
             }
 
-            // ================= STATUS BANNER =================
-            item {
-                StatusBanner(state)
-            }
-
-            // ================= SKY COMPASS (audit §15.1) =================
-            item {
-                SkyCompass(
-                    points = state.skyPoints,
-                    currentHeadingDeg = state.azimuthDeg,
-                    bestHeadingDeg = if (state.isDegradationPredicted) state.bestYawDeg else null
-                )
-            }
-
-            // ================= SECTION 1: CURRENT CONDITIONS =================
-            item {
-                SectionTitle("CURRENT CONDITIONS")
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    OrientationCard(
-                        modifier = Modifier.weight(1f),
-                        azimuth = state.azimuthDeg,
-                        pitch = state.pitchDeg,
-                        roll = state.rollDeg
-                    )
-                    SignalStrengthCard(
-                        modifier = Modifier.weight(1f),
-                        cn0 = state.currentMeanCn0,
-                        quality = state.signalQuality
-                    )
+            // ================= STATUS BANNER (only when non-nominal) =================
+            if (state.status != PipelineStatus.MONITORING || state.environmentCondition != EnvironmentCondition.OPEN_SKY) {
+                item {
+                    StatusBanner(state)
                 }
             }
+
+            // ================= HERO: RECOMMENDATION + MODEL PREDICTIONS =================
             item {
-                SatelliteStatusCard(
-                    visible = state.satellitesVisible,
-                    measured = state.satellitesWithMeasurements,
-                    inFix = state.satellitesUsedInFix
-                )
+                HeroPredictionRecommendationCard(state = state)
             }
 
-            // ================= SECTION 2: MODEL PREDICTIONS =================
-            item {
-                SectionTitle("MODEL PREDICTIONS")
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    TemporalPredictionCard(
-                        modifier = Modifier.weight(1f),
-                        state = state
-                    )
-                    OrientationModelCard(
-                        modifier = Modifier.weight(1f),
-                        state = state
+            // ================= SKY COMPASS (only when satellites are visible) =================
+            if (state.skyPoints.isNotEmpty()) {
+                item {
+                    SkyCompass(
+                        points = state.skyPoints,
+                        currentHeadingDeg = state.azimuthDeg,
+                        bestHeadingDeg = if (state.isDegradationPredicted) state.bestYawDeg else null
                     )
                 }
             }
 
-            // ================= SECTION 3: RECOMMENDATIONS =================
+            // ================= DIAGNOSTICS (collapsed by default) =================
             item {
-                SectionTitle("RECOMMENDATIONS")
-            }
-            item {
-                RecommendationCard(state = state)
-            }
-            item {
-                ExpectedSignalChangeCard(state = state)
+                DiagnosticsToggleRow(
+                    expanded = showDiagnostics,
+                    onToggle = { showDiagnostics = !showDiagnostics }
+                )
             }
 
-            // ================= SECTION 4: MODEL EXPLANATIONS =================
-            item {
-                SectionTitle("FEATURE CONTRIBUTIONS (TOP 3)")
-            }
-            item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    FeatureContributionCard(
-                        modifier = Modifier.weight(1f),
-                        title = "Temporal Model",
-                        subtitle = "Predicting t+1s · tap for all",
-                        features = state.temporalTopFeatures,
-                        onClick = { inspector = InspectorKind.TEMPORAL }
+            if (showDiagnostics) {
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        OrientationCard(
+                            modifier = Modifier.weight(1f),
+                            azimuth = state.azimuthDeg,
+                            pitch = state.pitchDeg,
+                            roll = state.rollDeg
+                        )
+                        SignalStrengthCard(
+                            modifier = Modifier.weight(1f),
+                            cn0 = state.currentMeanCn0,
+                            quality = state.signalQuality
+                        )
+                    }
+                }
+                item {
+                    SatelliteStatusCard(
+                        visible = state.satellitesVisible,
+                        measured = state.satellitesWithMeasurements,
+                        inFix = state.satellitesUsedInFix
                     )
-                    FeatureContributionCard(
-                        modifier = Modifier.weight(1f),
-                        title = "Orientation Model",
-                        subtitle = "Physics Interaction · tap for all",
-                        features = state.orientationTopFeatures,
-                        onClick = { inspector = InspectorKind.ORIENTATION }
-                    )
+                }
+                item {
+                    ExpectedSignalChangeCard(state = state)
+                }
+                item {
+                    SectionTitle("FEATURE CONTRIBUTIONS (TOP 3)")
+                }
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        FeatureContributionCard(
+                            modifier = Modifier.weight(1f),
+                            title = "Temporal Model",
+                            subtitle = "Predicting t+1s · tap for all",
+                            features = state.temporalTopFeatures,
+                            onClick = { inspector = InspectorKind.TEMPORAL }
+                        )
+                        FeatureContributionCard(
+                            modifier = Modifier.weight(1f),
+                            title = "Orientation Model",
+                            subtitle = "Physics Interaction · tap for all",
+                            features = state.orientationTopFeatures,
+                            onClick = { inspector = InspectorKind.ORIENTATION }
+                        )
+                    }
                 }
             }
 
@@ -189,7 +176,7 @@ fun HeaderSection(state: OptimizerUiState) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = "ISRO GNSS OPTIMIZER",
                 color = CyanAccent,
@@ -203,6 +190,12 @@ fun HeaderSection(state: OptimizerUiState) {
                 fontSize = 12.sp
             )
         }
+        val envColor = when (state.environmentCondition) {
+            EnvironmentCondition.OPEN_SKY -> GreenSignal
+            EnvironmentCondition.OBSTRUCTED -> YellowWarning
+            EnvironmentCondition.HIGH_MULTIPATH -> YellowWarning
+            EnvironmentCondition.INDOOR_OR_BLOCKED -> RedAlert
+        }
         val (badgeBg, badgeText, badgeColor) = when (state.status) {
             PipelineStatus.PERMISSION_REQUIRED -> Triple(RedAlert.copy(alpha = 0.2f), "NO PERM", RedAlert)
             PipelineStatus.INITIALIZING -> Triple(YellowWarning.copy(alpha = 0.2f), "BUFFERING", YellowWarning)
@@ -211,24 +204,45 @@ fun HeaderSection(state: OptimizerUiState) {
             PipelineStatus.DEGRADATION_PREDICTED -> Triple(RedAlert.copy(alpha = 0.2f), "ALERT", RedAlert)
             PipelineStatus.RECOMMENDATION_READY -> Triple(CyanAccent.copy(alpha = 0.2f), "OPTIMIZED", CyanAccent)
         }
-        Surface(
-            color = badgeBg,
-            shape = RoundedCornerShape(6.dp),
-            border = androidx.compose.foundation.BorderStroke(1.dp, badgeColor.copy(alpha = 0.4f))
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(
-                text = badgeText,
-                color = badgeColor,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-            )
+            Surface(
+                color = envColor.copy(alpha = 0.14f),
+                shape = RoundedCornerShape(6.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, envColor.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = state.environmentCondition.label,
+                    color = envColor,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                )
+            }
+            Surface(
+                color = badgeBg,
+                shape = RoundedCornerShape(6.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, badgeColor.copy(alpha = 0.4f))
+            ) {
+                Text(
+                    text = badgeText,
+                    color = badgeColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
         }
     }
 }
 
 @Composable
 fun StatusBanner(state: OptimizerUiState) {
+    if (state.status == PipelineStatus.MONITORING && state.environmentCondition == EnvironmentCondition.OPEN_SKY) {
+        return
+    }
     Surface(
         color = CardBg,
         shape = RoundedCornerShape(8.dp),
@@ -246,9 +260,17 @@ fun StatusBanner(state: OptimizerUiState) {
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium
                 )
+                if (state.environmentDetail.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = state.environmentDetail,
+                        color = TextSecondary,
+                        fontSize = 11.sp
+                    )
+                }
                 if (state.status == PipelineStatus.INITIALIZING) {
                     LinearProgressIndicator(
-                        progress = { state.bufferProgressSeconds / 30f },
+                        progress = { (state.lagWarmupSeconds / 10f).coerceIn(0f, 1f) },
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(top = 8.dp)
@@ -258,6 +280,43 @@ fun StatusBanner(state: OptimizerUiState) {
                     )
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DiagnosticsToggleRow(
+    expanded: Boolean,
+    onToggle: () -> Unit
+) {
+    Surface(
+        color = CardBg,
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onToggle() }
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "DIAGNOSTICS",
+                color = TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp
+            )
+            Text(
+                text = if (expanded) "Hide ▴" else "Show ▾",
+                color = CyanAccent,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold
+            )
         }
     }
 }
@@ -374,6 +433,112 @@ fun SatelliteMetric(label: String, count: String, highlightColor: Color = TextPr
             fontWeight = FontWeight.Bold,
             fontFamily = FontFamily.Monospace
         )
+    }
+}
+
+// ================= HERO: RECOMMENDATION + MODEL PREDICTIONS =================
+@Composable
+fun HeroPredictionRecommendationCard(state: OptimizerUiState) {
+    val delta = state.predictedDeltaTemporal
+    val deltaColor = if (delta >= 0) GreenSignal else if (delta > -1.5) YellowWarning else RedAlert
+    val deltaSign = if (delta >= 0) "+" else ""
+
+    DashboardCard(modifier = Modifier.fillMaxWidth(), title = "MODEL PREDICTION & RECOMMENDATION") {
+        // 1. Actionable directive
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = state.turnDirectionText,
+                    color = if (state.isDegradationPredicted) CyanAccent else GreenSignal,
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = state.recommendationInstruction,
+                    color = TextSecondary,
+                    fontSize = 12.sp
+                )
+            }
+            Surface(
+                color = MutedBg,
+                shape = RoundedCornerShape(8.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+            ) {
+                Text(
+                    text = state.turnDegreesText,
+                    color = if (state.deltaYawDeg != 0.0) CyanAccent else TextSecondary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(12.dp))
+        HorizontalDivider(color = CardBorder, thickness = 1.dp)
+        Spacer(modifier = Modifier.height(10.dp))
+
+        // 2. Temporal (t+1s) + 3. Target Heading
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text("TEMPORAL (t+1s)", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (state.isLagHistoryReady) String.format("%.1f dB-Hz", state.predictedCn0Temporal) else "Buffering...",
+                    color = TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = if (state.isLagHistoryReady) "Δ $deltaSign${String.format("%.1f", delta)} dB-Hz" else "Horizon: 1000ms",
+                    color = deltaColor,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text("TARGET HEADING", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = if (state.isDegradationPredicted) "${state.bestYawDeg.roundToInt()}°" else "Optimal",
+                    color = if (state.isDegradationPredicted) CyanAccent else GreenSignal,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+                Text(
+                    text = "Current: ${state.azimuthDeg.roundToInt()}°",
+                    color = TextSecondary,
+                    fontSize = 11.sp
+                )
+            }
+        }
+        if (!state.isLagHistoryReady) {
+            Spacer(modifier = Modifier.height(10.dp))
+            Surface(
+                color = YellowWarning.copy(alpha = 0.12f),
+                shape = RoundedCornerShape(6.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, YellowWarning.copy(alpha = 0.35f))
+            ) {
+                Text(
+                    text = "Warming up 10s lags (${state.lagWarmupSeconds}/10s)",
+                    color = YellowWarning,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+        }
     }
 }
 
@@ -606,6 +771,7 @@ fun SkyCompass(
     bestHeadingDeg: Double?,
     modifier: Modifier = Modifier
 ) {
+    var showLegend by remember { mutableStateOf(false) }
     val inFixCount = points.count { it.usedInFix }
     val facing = if (bestHeadingDeg != null) "best heading ${bestHeadingDeg.roundToInt()}°" else "no turn recommended"
     DashboardCard(
@@ -622,7 +788,7 @@ fun SkyCompass(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
         ) {
-            val diameter = 232.dp
+            val diameter = 172.dp
             Canvas(
                 modifier = Modifier
                     .size(diameter)
@@ -682,6 +848,40 @@ fun SkyCompass(
                 modifier = Modifier.align(Alignment.CenterEnd))
             Text("W", color = TextSecondary, fontSize = 11.sp, fontWeight = FontWeight.Bold,
                 modifier = Modifier.align(Alignment.CenterStart))
+
+            // Legend toggle icon + overlay dropdown
+            Box(modifier = Modifier.align(Alignment.TopEnd)) {
+                Surface(
+                    color = MutedBg,
+                    shape = RoundedCornerShape(6.dp),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clickable { showLegend = true }
+                        .semantics { contentDescription = "Show compass legend" }
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Text("?", color = CyanAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                DropdownMenu(
+                    expanded = showLegend,
+                    onDismissRequest = { showLegend = false },
+                    modifier = Modifier.background(CardBg)
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text("COMPASS LEGEND", color = TextSecondary, fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                        LegendRow("— White line", "Current heading", TextPrimary)
+                        LegendRow("— Cyan line", "Recommended heading", CyanAccent)
+                        LegendRow("● Green dot", "Satellite (size = C/N0)", GreenSignal)
+                        LegendRow("○ Cyan ring", "Used in GNSS fix", CyanAccent)
+                        LegendRow("◯ Grid rings", "Elevation (0° / 30° / 60° / 90°)", TextSecondary)
+                    }
+                }
+            }
         }
         Spacer(modifier = Modifier.height(8.dp))
         Row(
@@ -702,6 +902,27 @@ fun SkyCompass(
                 fontFamily = FontFamily.Monospace
             )
         }
+    }
+}
+
+@Composable
+private fun LegendRow(symbol: String, meaning: String, symbolColor: Color) {
+    Row(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = symbol,
+            color = symbolColor,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+        Text(
+            text = meaning,
+            color = TextPrimary,
+            fontSize = 11.sp
+        )
     }
 }
 
