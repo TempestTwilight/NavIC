@@ -12,6 +12,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import org.isro.gnssoptimizer.gnss.GnssRepository
 import org.isro.gnssoptimizer.pipeline.OptimizerPipeline
@@ -30,6 +32,7 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _uiState = MutableStateFlow(OptimizerUiState())
     val uiState: StateFlow<OptimizerUiState> = _uiState.asStateFlow()
+    private val pipelineMutex = Mutex()
     private var watchdogJob: Job? = null
 
     init {
@@ -53,9 +56,11 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
 
         gnssRepository.onEpochReceived = { epochObs ->
             viewModelScope.launch(Dispatchers.Default) {
-                val orient = orientationTracker.currentOrientation
-                val newState = pipeline.processEpoch(epochObs, orient)
-                _uiState.value = newState
+                pipelineMutex.withLock {
+                    val orient = orientationTracker.currentOrientation
+                    val newState = pipeline.processEpoch(epochObs, orient)
+                    _uiState.value = newState
+                }
             }
         }
     }
@@ -67,11 +72,13 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
         watchdogJob = viewModelScope.launch(Dispatchers.Default) {
             while (true) {
                 delay(1000L)
-                val now = System.currentTimeMillis()
-                val last = _uiState.value.lastUpdateEpochMs
-                if (last == 0L || (now - last) >= 1500L) {
-                    val newState = pipeline.processEpoch(emptyList(), orientationTracker.currentOrientation, now)
-                    _uiState.value = newState
+                pipelineMutex.withLock {
+                    val now = System.currentTimeMillis()
+                    val last = _uiState.value.lastUpdateEpochMs
+                    if (last == 0L || (now - last) >= 1500L) {
+                        val newState = pipeline.processEpoch(emptyList(), orientationTracker.currentOrientation, now)
+                        _uiState.value = newState
+                    }
                 }
             }
         }
