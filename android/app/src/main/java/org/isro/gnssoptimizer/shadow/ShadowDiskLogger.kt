@@ -123,14 +123,16 @@ class ShadowDiskLogger(
 
     private fun openSafCsvWriter(parentTreeUri: Uri, fileName: String, header: String): BufferedWriter? {
         return try {
-            val childDocsUri = DocumentsContract.buildChildDocumentsUriUsingTree(parentTreeUri, DocumentsContract.getTreeDocumentId(parentTreeUri))
+            val treeDocId = DocumentsContract.getTreeDocumentId(parentTreeUri)
+            val parentDocUri = DocumentsContract.buildDocumentUriUsingTree(parentTreeUri, treeDocId)
+            val childDocsUri = DocumentsContract.buildChildDocumentsUriUsingTree(parentTreeUri, treeDocId)
             val existingDocId = findExistingDocumentId(context.contentResolver, childDocsUri, fileName)
             val docUri = if (existingDocId != null) {
                 DocumentsContract.buildDocumentUriUsingTree(parentTreeUri, existingDocId)
             } else {
                 val newDocUri = DocumentsContract.createDocument(
                     context.contentResolver,
-                    childDocsUri,
+                    parentDocUri,
                     "text/csv",
                     fileName
                 ) ?: return null
@@ -385,8 +387,8 @@ class ShadowDiskLogger(
     }
 
     /**
-     * Flush every writer, then zip all CSVs in the active log folder into one archive in the
-     * app-local cacheDir and return it (null when nothing has been logged yet).
+     * Flush every writer, then zip all CSVs in the active log folder into one archive in
+     * [getLogsDir] (`getExternalFilesDir("shadow_logs")`) and return it (null when nothing has been logged yet).
      * Call off the UI thread: the zip work is plain IO.
      */
     suspend fun flushAndZipLogs(): File? {
