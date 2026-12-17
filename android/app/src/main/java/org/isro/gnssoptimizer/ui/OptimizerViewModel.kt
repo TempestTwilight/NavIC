@@ -2,6 +2,7 @@ package org.isro.gnssoptimizer.ui
 
 import android.app.Application
 import android.content.Intent
+import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
@@ -34,6 +35,19 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
     val uiState: StateFlow<OptimizerUiState> = _uiState.asStateFlow()
     private val pipelineMutex = Mutex()
     private var watchdogJob: Job? = null
+
+    private val _shadowLogFolderLabel = MutableStateFlow(shadowDiskLogger.getActiveLocationLabel())
+    val shadowLogFolderLabel: StateFlow<String> = _shadowLogFolderLabel.asStateFlow()
+
+    fun setShadowLogTreeUri(uri: Uri) {
+        shadowDiskLogger.setTreeUri(uri)
+        _shadowLogFolderLabel.value = shadowDiskLogger.getActiveLocationLabel()
+    }
+
+    fun resetShadowLogFolder() {
+        shadowDiskLogger.setTreeUri(null)
+        _shadowLogFolderLabel.value = shadowDiskLogger.getActiveLocationLabel()
+    }
 
     init {
         orientationTracker.onOrientationChanged = { orient ->

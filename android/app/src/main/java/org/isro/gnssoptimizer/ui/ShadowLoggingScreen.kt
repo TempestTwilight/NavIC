@@ -12,6 +12,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.isro.gnssoptimizer.shadow.ShadowEvaluationPair
@@ -26,6 +27,9 @@ fun ShadowLoggingScreen(
     config: ShadowLogConfig,
     onConfigChanged: (ShadowLogConfig) -> Unit,
     onExportClick: () -> Unit = {},
+    folderLabel: String = "",
+    onChooseFolderClick: () -> Unit = {},
+    onResetFolderClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -169,7 +173,13 @@ fun ShadowLoggingScreen(
             ShadowSectionTitle("LOGGING & EVALUATION CONTROLS")
         }
         item {
-            ControlsSection(config = config, onConfigChanged = onConfigChanged)
+            ControlsSection(
+                config = config,
+                onConfigChanged = onConfigChanged,
+                folderLabel = folderLabel,
+                onChooseFolderClick = onChooseFolderClick,
+                onResetFolderClick = onResetFolderClick
+            )
         }
         item {
             ExportLogsButton(onExportClick = onExportClick)
@@ -304,7 +314,10 @@ private fun MetricCard(
 @Composable
 private fun ControlsSection(
     config: ShadowLogConfig,
-    onConfigChanged: (ShadowLogConfig) -> Unit
+    onConfigChanged: (ShadowLogConfig) -> Unit,
+    folderLabel: String,
+    onChooseFolderClick: () -> Unit,
+    onResetFolderClick: () -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -318,6 +331,51 @@ private fun ControlsSection(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
+            Text(
+                text = "LOG FOLDER",
+                color = TextSecondary,
+                fontSize = 10.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp
+            )
+            Text(
+                text = folderLabel,
+                color = TextPrimary,
+                fontSize = 12.sp,
+                fontFamily = FontFamily.Monospace,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onChooseFolderClick,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = CyanAccent,
+                        containerColor = CyanAccent.copy(alpha = 0.08f)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("Choose Folder", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+                OutlinedButton(
+                    onClick = onResetFolderClick,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = TextSecondary,
+                        containerColor = MutedBg
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("Reset", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+            HorizontalDivider(color = CardBorder.copy(alpha = 0.5f), thickness = 0.5.dp)
             ControlToggleRow(
                 title = "Shadow Evaluation Active",
                 description = "Match predictions at t+15s against ground truth",

@@ -1,6 +1,11 @@
 package org.isro.gnssoptimizer.shadow
 
+import android.content.ContentResolver
 import android.content.Context
+import android.database.Cursor
+import android.net.Uri
+import android.provider.DocumentsContract
+import android.provider.OpenableColumns
 import android.util.Log
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -8,12 +13,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import org.isro.gnssoptimizer.gnss.SatelliteObservation
+import org.isro.gnssoptimizer.sensor.OrientationData
 import java.io.BufferedWriter
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.FileWriter
 import java.io.IOException
+import java.io.InputStream
+import java.io.OutputStreamWriter
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -25,17 +33,22 @@ import kotlin.coroutines.suspendCoroutine
 /**
  * Thread-safe, non-blocking asynchronous disk logger for shadow evaluation pairs and raw GNSS data.
  *
- * Log files are stored in context.getExternalFilesDir("shadow_logs").
+ * Log files are stored in a user-selected folder via Android SAF (when configured) or
+ * in context.getExternalFilesDir("shadow_logs") (default fallback).
  */
 class ShadowDiskLogger(
     private val context: Context,
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 ) {
+    private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+    @Volatile var treeUri: Uri? = null
+        private set
+
     private sealed interface LogEntry {
         data class EvalRecord(val pair: ShadowEvaluationPair) : LogEntry
         data class DirectivityRecord(val pair: OrientationDirectivityPair) : LogEntry
         data class TurnRecord(val record: TurnRecommendationRecord) : LogEntry
-        data class RawRecord(val obs: SatelliteObservation) : LogEntry
+        data class RawRecord(val obs: SatelliteObservation, val orient: OrientationData?) : LogEntry
         object Close : LogEntry
         class FlushAndAwait(val callback: (Unit) -> Unit) : LogEntry
     }
@@ -51,9 +64,32 @@ class ShadowDiskLogger(
     private val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
 
     init {
+        loadTreeUri()
         scope.launch {
             consumeEntries()
         }
+    }
+
+    private fun loadTreeUri() {
+        val stored = prefs.getString(KEY_TREE_URI, null)
+        treeUri = stored?.let { Uri.parse(it) }
+    }
+
+    fun setTreeUri(uri: Uri?) {
+        treeUri = uri
+        prefs.edit().apply {
+            if (uri != null) putString(KEY_TREE_URI, uri.toString()) else remove(KEY_TREE_URI)
+        }.apply()
+        // Close writers on the consumer thread so an in-flight write never races
+        // close(); the next record then opens in the new folder.
+        if (!entryChannel.trySend(LogEntry.FlushAndAwait { closeWritersInternal() }).isSuccess) {
+            closeWritersInternal()
+        }
+    }
+
+    fun getActiveLocationLabel(): String {
+        val uri = treeUri ?: return DEFAULT_LOCATION_LABEL
+        return queryDisplayName(uri) ?: uri.lastPathSegment ?: DEFAULT_LOCATION_LABEL
     }
 
     private fun getLogsDir(): File {
@@ -64,19 +100,119 @@ class ShadowDiskLogger(
         return dir
     }
 
+    private fun openWriterForCsv(fileName: String, header: String): BufferedWriter? {
+        val uri = treeUri
+        return if (uri != null) {
+            val writer = openSafCsvWriter(uri, fileName, header)
+            writer ?: openLocalCsvWriter(fileName, header)
+        } else {
+            openLocalCsvWriter(fileName, header)
+        }
+    }
+
+    private fun openLocalCsvWriter(fileName: String, header: String): BufferedWriter? {
+        val file = File(getLogsDir(), fileName)
+        val isNew = !file.exists() || file.length() == 0L
+        val writer = BufferedWriter(FileWriter(file, true))
+        if (isNew) {
+            writer.write(header)
+            writer.flush()
+        }
+        return writer
+    }
+
+    private fun openSafCsvWriter(parentTreeUri: Uri, fileName: String, header: String): BufferedWriter? {
+        return try {
+            val childDocsUri = DocumentsContract.buildChildDocumentsUriUsingTree(parentTreeUri, DocumentsContract.getTreeDocumentId(parentTreeUri))
+            val existingDocId = findExistingDocumentId(context.contentResolver, childDocsUri, fileName)
+            val docUri = if (existingDocId != null) {
+                DocumentsContract.buildDocumentUriUsingTree(parentTreeUri, existingDocId)
+            } else {
+                val newDocUri = DocumentsContract.createDocument(
+                    context.contentResolver,
+                    childDocsUri,
+                    "text/csv",
+                    fileName
+                ) ?: return null
+                newDocUri
+            }
+
+            val existingSize = queryDocumentSize(context.contentResolver, docUri)
+            val outStream = context.contentResolver.openOutputStream(docUri, "wa")
+                ?: return null
+            val writer = BufferedWriter(OutputStreamWriter(outStream, Charsets.UTF_8))
+            // Header only for a file we just created or one confirmed empty; an
+            // unknown size (-1) on an existing document must not duplicate it.
+            if (existingDocId == null || existingSize == 0L) {
+                writer.write(header)
+                writer.flush()
+            }
+            writer
+        } catch (e: SecurityException) {
+            Log.e(TAG, "SecurityException opening SAF CSV writer for $fileName", e)
+            null
+        } catch (e: IOException) {
+            Log.e(TAG, "IOException opening SAF CSV writer for $fileName", e)
+            null
+        } catch (e: Exception) {
+            Log.e(TAG, "Exception opening SAF CSV writer for $fileName", e)
+            null
+        }
+    }
+
+    private fun findExistingDocumentId(resolver: ContentResolver, parentDocsUri: Uri, displayName: String): String? {
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME
+        )
+        val cursor: Cursor? = resolver.query(parentDocsUri, projection, null, null, null)
+        cursor?.use {
+            val idCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            while (it.moveToNext()) {
+                if (it.getString(nameCol) == displayName) {
+                    return it.getString(idCol)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun queryDocumentSize(resolver: ContentResolver, docUri: Uri): Long {
+        return try {
+            resolver.openFileDescriptor(docUri, "r")?.use { it.statSize } ?: -1L
+        } catch (e: Exception) {
+            -1L
+        }
+    }
+
+    private fun queryDisplayName(uri: Uri): String? {
+        val resolver = context.contentResolver
+        try {
+            resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                if (cursor.moveToFirst()) {
+                    val nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                    if (nameIndex >= 0) {
+                        return cursor.getString(nameIndex)
+                    }
+                }
+            }
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to query display name for $uri", e)
+        }
+        return null
+    }
+
     private fun ensureEvalWriter(): BufferedWriter? {
         if (evalFileWriter != null) return evalFileWriter
         try {
             if (currentSessionDateStr.isEmpty()) {
                 currentSessionDateStr = dateFormat.format(Date())
             }
-            val file = File(getLogsDir(), "shadow_eval_${currentSessionDateStr}.csv")
-            val isNew = !file.exists() || file.length() == 0L
-            val writer = BufferedWriter(FileWriter(file, true))
-            if (isNew) {
-                writer.write("timestamp_ms,svid,constellation,initial_cn0,pred_cn0,actual_cn0,error_db,persist_error_db\n")
-                writer.flush()
-            }
+            val writer = openWriterForCsv(
+                "shadow_eval_${currentSessionDateStr}.csv",
+                "timestamp_ms,svid,constellation,initial_cn0,pred_cn0,actual_cn0,error_db,persist_error_db\n"
+            )
             evalFileWriter = writer
             return writer
         } catch (e: Exception) {
@@ -91,13 +227,10 @@ class ShadowDiskLogger(
             if (currentSessionDateStr.isEmpty()) {
                 currentSessionDateStr = dateFormat.format(Date())
             }
-            val file = File(getLogsDir(), "shadow_orientation_dir_${currentSessionDateStr}.csv")
-            val isNew = !file.exists() || file.length() == 0L
-            val writer = BufferedWriter(FileWriter(file, true))
-            if (isNew) {
-                writer.write("timestamp_ms,svid,constellation,heading,pred_rel_gain,actual_rel_gain,error_db\n")
-                writer.flush()
-            }
+            val writer = openWriterForCsv(
+                "shadow_orientation_dir_${currentSessionDateStr}.csv",
+                "timestamp_ms,svid,constellation,heading,pred_rel_gain,actual_rel_gain,error_db\n"
+            )
             dirFileWriter = writer
             return writer
         } catch (e: Exception) {
@@ -112,13 +245,10 @@ class ShadowDiskLogger(
             if (currentSessionDateStr.isEmpty()) {
                 currentSessionDateStr = dateFormat.format(Date())
             }
-            val file = File(getLogsDir(), "shadow_orientation_turns_${currentSessionDateStr}.csv")
-            val isNew = !file.exists() || file.length() == 0L
-            val writer = BufferedWriter(FileWriter(file, true))
-            if (isNew) {
-                writer.write("timestamp_ms,target_heading,predicted_gain_db,initial_mean_cn0,final_heading,realized_gain_db,duration_ms,status\n")
-                writer.flush()
-            }
+            val writer = openWriterForCsv(
+                "shadow_orientation_turns_${currentSessionDateStr}.csv",
+                "timestamp_ms,target_heading,predicted_gain_db,initial_mean_cn0,final_heading,realized_gain_db,duration_ms,status\n"
+            )
             turnFileWriter = writer
             return writer
         } catch (e: Exception) {
@@ -133,13 +263,10 @@ class ShadowDiskLogger(
             if (currentSessionDateStr.isEmpty()) {
                 currentSessionDateStr = dateFormat.format(Date())
             }
-            val file = File(getLogsDir(), "gnss_raw_${currentSessionDateStr}.csv")
-            val isNew = !file.exists() || file.length() == 0L
-            val writer = BufferedWriter(FileWriter(file, true))
-            if (isNew) {
-                writer.write("timestamp_ms,constellation,svid,freq_hz,cn0,baseband_cn0,azimuth,elevation,used_in_fix\n")
-                writer.flush()
-            }
+            val writer = openWriterForCsv(
+                "gnss_raw_${currentSessionDateStr}.csv",
+                RAW_CSV_HEADER
+            )
             rawFileWriter = writer
             return writer
         } catch (e: Exception) {
@@ -193,15 +320,7 @@ class ShadowDiskLogger(
                     }
                     is LogEntry.RawRecord -> {
                         val writer = ensureRawWriter() ?: continue
-                        val o = entry.obs
-                        writer.write(
-                            "${o.timestampMs},${o.signalKey.constellationType},${o.signalKey.svid},${o.signalKey.carrierFrequencyHz}," +
-                            "${String.format(Locale.US, "%.2f", o.cn0DbHz)}," +
-                            "${String.format(Locale.US, "%.2f", o.basebandCn0DbHz)}," +
-                            "${String.format(Locale.US, "%.1f", o.azimuthDegrees)}," +
-                            "${String.format(Locale.US, "%.1f", o.elevationDegrees)}," +
-                            "${if (o.usedInFix) 1 else 0}\n"
-                        )
+                        writer.write(formatRawCsvRow(entry.obs, entry.orient))
                     }
                     is LogEntry.FlushAndAwait -> {
                         evalFileWriter?.flush()
@@ -256,18 +375,18 @@ class ShadowDiskLogger(
     }
 
     /**
-     * Non-blocking queue of raw satellite observations.
+     * Non-blocking queue of raw satellite observations with optional orientation data.
      */
-    fun logRawObservations(observations: List<SatelliteObservation>) {
+    fun logRawObservations(observations: List<SatelliteObservation>, orientation: OrientationData? = null) {
         if (observations.isEmpty()) return
         for (obs in observations) {
-            entryChannel.trySend(LogEntry.RawRecord(obs))
+            entryChannel.trySend(LogEntry.RawRecord(obs, orientation))
         }
     }
 
     /**
-     * Flush every writer, then zip all CSVs in shadow_logs/ into one archive in the
-     * same folder and return it (null when nothing has been logged yet, audit §17 P3).
+     * Flush every writer, then zip all CSVs in the active log folder into one archive in the
+     * app-local cacheDir and return it (null when nothing has been logged yet).
      * Call off the UI thread: the zip work is plain IO.
      */
     suspend fun flushAndZipLogs(): File? {
@@ -275,21 +394,96 @@ class ShadowDiskLogger(
         suspendCoroutine<Unit> { cont ->
             entryChannel.trySend(LogEntry.FlushAndAwait { cont.resume(Unit) })
         }
-        val dir = getLogsDir()
-        val csvs = dir.listFiles { f -> f.isFile && f.name.endsWith(".csv") && f.length() > 0L }
-            ?.sortedBy { it.name }
-            ?: return null
-        if (csvs.isEmpty()) return null
-        val stamp = dateFormat.format(Date())
-        val zipFile = File(dir, "shadow_logs_$stamp.zip")
-        ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
-            for (csv in csvs) {
-                zip.putNextEntry(ZipEntry(csv.name))
-                FileInputStream(csv).use { input -> input.copyTo(zip) }
-                zip.closeEntry()
+
+        var csvs: List<Pair<String, InputStream>> = emptyList()
+        val activeTree = treeUri
+        if (activeTree != null) {
+            csvs = try {
+                listSafCsvStreams(context.contentResolver, activeTree)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to list CSVs in SAF tree, falling back to app storage", e)
+                emptyList()
             }
         }
+        if (csvs.isEmpty()) {
+            // Local fallback: permission loss or an empty SAF folder still shares
+            // whatever CSVs exist in app storage.
+            val dir = getLogsDir()
+            csvs = dir.listFiles { f -> f.isFile && f.name.endsWith(".csv") && f.length() > 0L }
+                ?.sortedBy { it.name }
+                ?.map { Pair(it.name, FileInputStream(it)) }
+                ?: return null
+        }
+
+        if (csvs.isEmpty()) return null
+
+        val stamp = dateFormat.format(Date())
+        val zipFile = File(getLogsDir(), "shadow_logs_$stamp.zip")
+
+        try {
+            ZipOutputStream(FileOutputStream(zipFile)).use { zip ->
+                for ((name, stream) in csvs) {
+                    stream.use { input ->
+                        zip.putNextEntry(ZipEntry(name))
+                        input.copyTo(zip)
+                        zip.closeEntry()
+                    }
+                }
+            }
+        } catch (e: IOException) {
+            Log.e(TAG, "Failed to create shadow logs zip archive", e)
+            csvs.forEach { (_, s) -> runCatching { s.close() } }
+            return null
+        } catch (e: Exception) {
+            Log.e(TAG, "Unexpected error creating shadow logs zip archive", e)
+            csvs.forEach { (_, s) -> runCatching { s.close() } }
+            return null
+        }
         return zipFile
+    }
+
+    private fun listSafCsvStreams(resolver: ContentResolver, treeUri: Uri): List<Pair<String, InputStream>> {
+        val childDocsUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            treeUri,
+            DocumentsContract.getTreeDocumentId(treeUri)
+        )
+
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_SIZE
+        )
+
+        // Pass 1: collect matching document URIs (no streams open yet, so a
+        // mid-query failure cannot leak descriptors).
+        val docs = ArrayList<Pair<String, Uri>>()
+        val cursor: Cursor? = resolver.query(childDocsUri, projection, null, null, null)
+        cursor?.use {
+            val idCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+            val nameCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+            val sizeCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+            while (it.moveToNext()) {
+                val docId = it.getString(idCol)
+                val name = it.getString(nameCol)
+                val size = if (sizeCol >= 0) it.getLong(sizeCol) else 0L
+                if (name != null && name.endsWith(".csv") && size > 0L) {
+                    docs.add(Pair(name, DocumentsContract.buildDocumentUriUsingTree(treeUri, docId)))
+                }
+            }
+        }
+
+        // Pass 2: open one stream per document; a single failure skips that file.
+        val result = ArrayList<Pair<String, InputStream>>(docs.size)
+        for ((name, docUri) in docs.sortedBy { it.first }) {
+            val inStream = try {
+                resolver.openInputStream(docUri)
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to open $name from SAF tree", e)
+                null
+            } ?: continue
+            result.add(Pair(name, inStream))
+        }
+        return result
     }
 
     fun close() {
@@ -326,5 +520,38 @@ class ShadowDiskLogger(
 
     companion object {
         private const val TAG = "ShadowDiskLogger"
+        private const val PREFS_NAME = "shadow_log_prefs"
+        private const val KEY_TREE_URI = "tree_uri"
+        private const val DEFAULT_LOCATION_LABEL = "App storage (shadow_logs)"
+
+        val RAW_CSV_HEADER: String =
+            "timestamp_ms,constellation,svid,freq_hz,cn0,baseband_cn0,azimuth,elevation,used_in_fix,pitch_deg,roll_deg,yaw_deg,multipath_indicator,agc_db\n"
+
+        fun formatRawCsvRow(obs: SatelliteObservation, orient: OrientationData?): String {
+            val pitch = orient?.pitchDeg ?: 0.0
+            val roll = orient?.rollDeg ?: 0.0
+            val yaw = orient?.azimuthDeg ?: 0.0
+            val multipath = obs.multipathIndicator
+            val agcStr = obs.agcDb?.let { String.format(Locale.US, "%.2f", it) } ?: ""
+
+            return String.format(
+                Locale.US,
+                "%d,%d,%d,%d,%.2f,%.2f,%.1f,%.1f,%d,%.1f,%.1f,%.1f,%d,%s\n",
+                obs.timestampMs,
+                obs.signalKey.constellationType,
+                obs.signalKey.svid,
+                obs.signalKey.carrierFrequencyHz,
+                obs.cn0DbHz,
+                obs.basebandCn0DbHz,
+                obs.azimuthDegrees,
+                obs.elevationDegrees,
+                if (obs.usedInFix) 1 else 0,
+                pitch,
+                roll,
+                yaw,
+                multipath,
+                agcStr
+            )
+        }
     }
 }

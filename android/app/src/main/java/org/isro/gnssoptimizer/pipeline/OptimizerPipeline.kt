@@ -158,7 +158,7 @@ class OptimizerPipeline(
         }
 
         if (shadowConfig.isRawGnssLoggingEnabled && shadowDiskLogger != null) {
-            shadowDiskLogger.logRawObservations(currentObs)
+            shadowDiskLogger.logRawObservations(currentObs, orientation)
         }
 
         val deltaCn0 = if (validTemporalPredictions > 0) {

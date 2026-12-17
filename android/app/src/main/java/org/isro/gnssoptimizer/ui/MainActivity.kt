@@ -1,6 +1,7 @@
 package org.isro.gnssoptimizer.ui
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -40,6 +41,24 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private val chooseShadowFolderLauncher = registerForActivityResult(
+        ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            try {
+                contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+            } catch (e: SecurityException) {
+                // Provider refused a persistable grant; writes will fall back to
+                // app storage, but still remember the selection for the label.
+                android.util.Log.e("MainActivity", "takePersistableUriPermission failed", e)
+            }
+            viewModel.setShadowLogTreeUri(uri)
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -48,6 +67,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             GnssOptimizerTheme {
                 val state by viewModel.uiState.collectAsState()
+                val folderLabel by viewModel.shadowLogFolderLabel.collectAsState()
                 var currentTab by remember { mutableStateOf(AppTab.DASHBOARD) }
 
                 Scaffold(
@@ -111,6 +131,9 @@ class MainActivity : ComponentActivity() {
                                     viewModel.updateShadowConfig(newConfig)
                                 },
                                 onExportClick = { viewModel.shareShadowLogs() },
+                                folderLabel = folderLabel,
+                                onChooseFolderClick = { chooseShadowFolderLauncher.launch(null) },
+                                onResetFolderClick = { viewModel.resetShadowLogFolder() },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
