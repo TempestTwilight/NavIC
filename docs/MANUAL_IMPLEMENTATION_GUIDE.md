@@ -805,15 +805,7 @@ From `model/orientation_artifacts/feature_cols.json`:
 ]
 ```
 
-> **Training-script warning you will see.** At the end of `02_orientation_model.py`, a block named `EXPECTED_INFERENCE_KEYS` still lists `airmass`, `tilt_angle_sin`, and `tilt_angle_cos`, which are not in the 24-feature `feature_cols` list above. Running the training script therefore prints:
->
-> ```text
-> WARNING: trained feature_cols do not match the feature set step10_inference.py is expected to build.
->   In inference but not training: {'airmass', 'tilt_angle_sin', 'tilt_angle_cos'}
->   In training but not inference: {'airmass_simple', 'airmass_ky', 'cos_inc', 'inc_deg', ...}
-> ```
->
-> This is a stale documentation check in the Python script, not a defect in the exported model. The authoritative list is `model/orientation_artifacts/feature_cols.json`, which has the 24 features shown above and matches `ModelArtifacts.ORIENTATION_FEATURES`. The Android export reads `feature_cols.json`, so the warning does not affect the app. Do not "fix" the model by adding `tilt_angle_*` features; that would require retraining and re-exporting.
+> **Removed training-script warning (2026-12-15).** Earlier versions of `02_orientation_model.py` ended with an `EXPECTED_INFERENCE_KEYS` consistency check against the old `step10_inference.py` consumer and printed a `WARNING: trained feature_cols do not match...` message. That block was dead weight (the consumer script no longer exists; `03_orientation_inference.py` is the current, separate inference CLI) and has been removed, so current runs no longer print it. The authoritative feature list remains `model/orientation_artifacts/feature_cols.json`, which has the 24 features shown above and matches `ModelArtifacts.ORIENTATION_FEATURES`. The Android export reads `feature_cols.json`. Do not "fix" the model by adding `tilt_angle_*` features; that would require retraining and re-exporting.
 
 Key definitions:
 
@@ -5573,7 +5565,7 @@ The corpus is large and the development machine has a 2 GB memory constraint, so
 
 Why `-m` and not `python src/isro_project/02_future_model.py`: the scripts use relative imports such as `from .config import ...`. Running the file path directly fails with `ImportError: attempted relative import with no known parent package`. `-m` runs them as package modules.
 
-Expect the orientation training to print the stale `EXPECTED_INFERENCE_KEYS` warning described in Section 4.3. It does not stop training.
+The orientation training used to print the stale `EXPECTED_INFERENCE_KEYS` warning described in Section 4.3; that check has since been removed (see Section 4.3), so current runs no longer print it.
 
 After retraining, the joblib files change. You **must** re-export to Kotlin (Phase 2) or the app will still use the old constants.
 

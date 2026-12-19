@@ -229,7 +229,13 @@ EOF
 
     echo "Artifacts placed. Verifying..."
     # Only run joblib.load on files you produced yourself: it can execute code.
-    REPO_ROOT="${REPO_ROOT}" python3 - <<'PY'
+    # Use the repo venv — system python3 has no joblib/sklearn installed.
+    PYBIN="${REPO_ROOT}/.venv/bin/python"
+    if [ ! -x "${PYBIN}" ]; then
+      PYBIN="$(command -v python3)"
+    fi
+    echo "Verifier interpreter: ${PYBIN}"
+    REPO_ROOT="${REPO_ROOT}" "${PYBIN}" - <<'PY'
 import glob, json, os
 import joblib
 

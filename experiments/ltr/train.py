@@ -33,7 +33,7 @@ def run_experiment_c(sample_n: int | None = None):
         test_data = data[test_mask].copy()
 
         model = HistGradientBoostingRegressor(
-            max_iter=60, max_depth=8, min_samples_leaf=30, random_state=42
+            max_iter=80, max_depth=8, min_samples_leaf=30, random_state=42, early_stopping=False
         )
         model.fit(X[train_mask], y_rel[train_mask])
         test_data["pred_rel"] = model.predict(X[test_mask])

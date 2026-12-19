@@ -32,13 +32,6 @@ currently facing:
     fix/tracking state at the CURRENT orientation, which is not
     knowable for a candidate orientation the phone hasn't rotated to.
   - Pitch/roll are excluded too (not just yaw) — see note below.
-
-IMPORTANT — keep in sync with step10_inference.py:
-    `feature_cols` here and the keys produced by
-    `engineer_for_orientation()` in step10_inference.py must match
-    EXACTLY, including the definition of `rel_az_x_el`. A silent
-    mismatch (e.g. sin vs cos convention) will not crash — it will
-    just quietly feed the wrong number into a real coefficient.
 """
 
 import argparse
@@ -50,6 +43,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GroupKFold
@@ -250,9 +244,9 @@ parser.add_argument(
 )
 parser.add_argument(
     "--fast-rf",
-    action="store_true",
+    action=argparse.BooleanOptionalAction,
     default=True,
-    help="Use fast histogram-based gradient boosting (15x-30x faster than standard RF)",
+    help="Use fast histogram-based gradient boosting (15x-30x faster than standard RF); --no-fast-rf trains a RandomForest",
 )
 parser.add_argument(
     "--max-rf-samples",
@@ -260,7 +254,7 @@ parser.add_argument(
     default=100000,
     help="Max rows to use when training tree models (default: 100,000)",
 )
-args, _ = parser.parse_known_args()
+args = parser.parse_args()
 
 print("=" * 75)
 print(" Orientation-Agnostic GNSS C/N0 Prediction")
@@ -462,6 +456,7 @@ print(f"R²:   {ridge_scores_df.r2.mean():.3f}")
 rf_scores = []
 rf_scores_df = pd.DataFrame()
 rf_model = None
+imp_model, imp_test_idx = None, None
 
 if args.skip_rf:
     print("\n[INFO] Skipping tree models (--skip-rf enabled). Ridge-only execution.")
@@ -486,10 +481,11 @@ else:
 
         if args.fast_rf:
             model = HistGradientBoostingRegressor(
-                max_iter=60,
+                max_iter=80,
                 max_depth=8,
                 min_samples_leaf=30,
                 random_state=RANDOM_STATE,
+                early_stopping=False,
             )
         else:
             model = RandomForestRegressor(
@@ -511,6 +507,9 @@ else:
             "r2": r2_score(y.iloc[test_idx], pred),
         }
         rf_scores.append(score)
+        # Keep the last fold's model + held-out indices for
+        # permutation importance below (HGB has no feature_importances_).
+        imp_model, imp_test_idx = model, test_idx
 
         held = groups.iloc[test_idx].unique()
         print(
@@ -557,6 +556,7 @@ if not args.skip_rf:
             max_depth=8,
             min_samples_leaf=30,
             random_state=RANDOM_STATE,
+            early_stopping=False,
         )
     else:
         rf_model = RandomForestRegressor(
@@ -613,77 +613,38 @@ ridge_coefficients.to_csv(ORIENTATION_ARTIFACTS / "ridge_coefficients.csv", inde
 print("\nTop Ridge features:")
 print(ridge_coefficients.head(20).to_string(index=False))
 
-if rf_model is not None and hasattr(rf_model, "feature_importances_"):
-    rf_importance = np.asarray(getattr(rf_model, "feature_importances_")).ravel()
-    assert len(feature_cols) == len(rf_importance), (
-        f"RF mismatch: {len(rf_importance)} importances vs {len(feature_cols)} features"
+if imp_model is not None and imp_test_idx is not None:
+    # HistGradientBoostingRegressor has no feature_importances_
+    # (sklearn 1.9.0): measure held-out permutation importance on
+    # the last CV fold instead (capped for runtime).
+    n_imp = min(len(imp_test_idx), 50000)
+    imp_pos = (
+        np.arange(len(imp_test_idx))
+        if n_imp == len(imp_test_idx)
+        else np.random.default_rng(RANDOM_STATE).choice(
+            len(imp_test_idx), n_imp, replace=False
+        )
     )
-
+    imp = permutation_importance(
+        imp_model,
+        X.iloc[imp_test_idx[imp_pos]],
+        y.iloc[imp_test_idx[imp_pos]],
+        n_repeats=5,
+        random_state=RANDOM_STATE,
+        n_jobs=1,
+    )
     rf_importance_df = pd.DataFrame(
         {
             "feature": feature_cols,
-            "importance": rf_importance,
+            "importance": imp.importances_mean,
         }
     )
     rf_importance_df = rf_importance_df.sort_values("importance", ascending=False)
     rf_importance_df.to_csv(ORIENTATION_ARTIFACTS / "rf_importance.csv", index=False)
 
-    print("\nTop Tree model features:")
+    print("\nTop Tree model features (held-out permutation importance):")
     print(rf_importance_df.head(20).to_string(index=False))
 
-
-# ============================================================
-# CONSISTENCY CHECK WITH step10_inference.py
-#
-# This block does not import step10_inference.py (to avoid a hard
-# path/module dependency), but documents and checks the exact
-# feature list step10_inference.engineer_for_orientation() must
-# produce. If you edit feature_cols above, update this list too —
-# and update step10_inference.py in the same commit.
-# ============================================================
-
-EXPECTED_INFERENCE_KEYS = {
-    # 3D body-frame satellite vectors
-    "s_body_x",
-    "s_body_y",
-    "s_body_z",
-    # Core physics-based geometry
-    "cos_inc",
-    "elevation_sin",
-    "is_above_horizon",
-    # Relative azimuth
-    "rel_az_sin",
-    "rel_az_cos",
-    # Atmospheric path
-    "airmass_ky",
-    # Signal parameters
-    "freq_loss_db",
-    # Constellation indicators
-    "is_gps",
-    "is_sbas",
-    "is_glonass",
-    "is_qzss",
-    "is_beidou",
-    "is_galileo",
-    "is_navic",
-    # Interaction terms
-    "rel_az_x_el",
-    "cos_inc_x_airmass",
-    "freq_loss_x_elev",
-}
-
-trained_keys = set(feature_cols)
-
-if trained_keys != EXPECTED_INFERENCE_KEYS:
-    missing = EXPECTED_INFERENCE_KEYS - trained_keys
-    extra = trained_keys - EXPECTED_INFERENCE_KEYS
-    print(
-        "\nWARNING: trained feature_cols do not match the feature set "
-        "step10_inference.py is expected to build.\n"
-        f"  In inference but not training: {missing}\n"
-        f"  In training but not inference: {extra}\n"
-        "Update engineer_for_orientation() in step10_inference.py to match."
-    )
 
 print("\n" + "=" * 75)
 print(" COMPLETE")

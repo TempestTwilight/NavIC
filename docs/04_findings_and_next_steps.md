@@ -32,7 +32,7 @@
 2. **On-device KPI eval:** wire `ShadowEvaluationEngine` (already tracks temporal forecast error, directivity error, turn compliance) into a held-out-day evaluation producing realized yaw/turn gain vs matched no-turn controls; report means + 95% CIs; label observational until matched controls exist.
 3. **Temporal trigger validation:** measure degradation-trigger precision/recall/lead time and false-recommendation rate vs ground-truth degradation; tune the -1.5 dB / 28 dB thresholds against that evidence (currently unvalidated magic constants).
 4. **Orientation directivity error** vs epoch-relative mean (baseline zero relative gain) on held-out headings.
-5. **sklearn hygiene:** pin `scikit-learn==1.6.*` to match the saved trees, or re-export all joblibs under 1.9.0. (No longer blocking the on-device path — production uses exported Kotlin Ridge weights — but matters for Kaggle training and any future Python inference.)
+5. **sklearn hygiene — DONE 2026-12-15:** `kaggle/requirements.txt` now pins `scikit-learn==1.9.0` (exact) to match the local env, and all joblibs were re-exported by the 2026-12-15 Kaggle run. Note: that run still trained on Kaggle's preinstalled 1.10.0 (the `>=1.9.0` pin was satisfied by it), so the pulled trees load with `InconsistentVersionWarning`; the exact pin applies from the next run onward. (Not blocking the on-device path — production uses exported Kotlin Ridge weights.)
 6. **F4:** remove dead `src/isro_project/test.py`; fix 3 `ty` errors in `kaggle/kaggle_train.py:61` (`chosen.parent` on `Path | None`); replace hardcoded `/home/tempest` paths with `ISRO_*` env vars; correct stale feature-count comments.
 
 ## Tests Skipped (hardware / scope)

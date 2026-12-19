@@ -96,7 +96,12 @@ def main():
 
     # 4. Install requirements (non-fatal: pins may clash with Kaggle's preinstalled packages)
     req = code_dir / "requirements.txt"
+    if not req.exists():
+        # Packaged layout: the repo has no root requirements.txt; the pin set
+        # lives in kaggle/requirements.txt (ships inside the code dataset).
+        req = code_dir / "kaggle" / "requirements.txt"
     if req.exists():
+        print(f"Installing requirements from {req}")
         ok = run_cmd(
             [sys.executable, "-m", "pip", "install", "-q", "-r", str(req)],
             env,

@@ -76,7 +76,7 @@ exp_a_results = []
 models = {
     "Ridge": Pipeline([("scaler", StandardScaler()), ("ridge", Ridge(alpha=10.0))]),
     "HistGB": HistGradientBoostingRegressor(
-        max_iter=60, max_depth=8, min_samples_leaf=30, random_state=RANDOM_STATE
+        max_iter=80, max_depth=8, min_samples_leaf=30, random_state=RANDOM_STATE, early_stopping=False
     ),
 }
 
@@ -222,7 +222,7 @@ for dev in unique_devices:
 
     # Train HistGB on relative target
     ltr_model = HistGradientBoostingRegressor(
-        max_iter=60, max_depth=8, min_samples_leaf=30, random_state=RANDOM_STATE
+        max_iter=80, max_depth=8, min_samples_leaf=30, random_state=RANDOM_STATE, early_stopping=False
     )
     ltr_model.fit(X_train, y_train_r)
     test_data["pred_rel"] = ltr_model.predict(X_test)

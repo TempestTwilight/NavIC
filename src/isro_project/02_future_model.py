@@ -7,6 +7,7 @@ import joblib
 import numpy as np
 import pandas as pd
 from sklearn.ensemble import HistGradientBoostingRegressor, RandomForestRegressor
+from sklearn.inspection import permutation_importance
 from sklearn.linear_model import Ridge
 from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
 from sklearn.model_selection import GroupKFold
@@ -187,9 +188,9 @@ if __name__ == "__main__":
     )
     parser.add_argument(
         "--fast-rf",
-        action="store_true",
+        action=argparse.BooleanOptionalAction,
         default=True,
-        help="Use fast histogram-based gradient boosting (15x-30x faster than standard RF)",
+        help="Use fast histogram-based gradient boosting (15x-30x faster than standard RF); --no-fast-rf trains a RandomForest",
     )
     parser.add_argument(
         "--max-rf-samples",
@@ -197,7 +198,7 @@ if __name__ == "__main__":
         default=100000,
         help="Max rows to use when training tree models (default: 100,000)",
     )
-    args, _ = parser.parse_known_args()
+    args = parser.parse_args()
 
     print("=" * 75)
     print(" Temporal GNSS C/N0 Prediction (t+15s residual)")
@@ -376,7 +377,7 @@ if __name__ == "__main__":
 
     print("\n--- Target quality ---")
     valid_target = df["target_cn0"].notna()
-    print(f"Rows with t+1s target: {valid_target.sum():,}")
+    print(f"Rows with t+{HORIZON_MS / 1000:g}s target: {valid_target.sum():,}")
     print(f"Rows without target: {(~valid_target).sum():,}")
 
 
@@ -529,6 +530,10 @@ if __name__ == "__main__":
     print(f"RMSE: {ridge_scores_df.rmse.mean():.3f} ± {ridge_scores_df.rmse.std():.3f}")
     print(f"MAE:  {ridge_scores_df.mae.mean():.3f}")
     print(f"R²:   {ridge_scores_df.r2.mean():.3f}")
+    print(
+        f"Zero-delta baseline (predict 0): RMSE={rmse(y, np.zeros(len(y))):.3f}, "
+        f"MAE={mean_absolute_error(y, np.zeros(len(y))):.3f}"
+    )
 
 
     # ============================================================
@@ -538,6 +543,7 @@ if __name__ == "__main__":
     rf_scores = []
     rf_scores_df = pd.DataFrame()
     rf_model = None
+    imp_model, imp_test_idx = None, None
 
     if args.skip_rf:
         print("\n[INFO] Skipping tree models (--skip-rf enabled). Ridge-only execution.")
@@ -562,10 +568,11 @@ if __name__ == "__main__":
 
             if args.fast_rf:
                 model = HistGradientBoostingRegressor(
-                    max_iter=60,
+                    max_iter=80,
                     max_depth=8,
                     min_samples_leaf=30,
                     random_state=RANDOM_STATE,
+                    early_stopping=False,
                 )
             else:
                 model = RandomForestRegressor(
@@ -587,6 +594,9 @@ if __name__ == "__main__":
                 "r2": r2_score(y.iloc[test_idx], pred),
             }
             rf_scores.append(score)
+            # Keep the last fold's model + held-out indices for
+            # permutation importance below (HGB has no feature_importances_).
+            imp_model, imp_test_idx = model, test_idx
 
             held = groups.iloc[test_idx].unique()
             print(
@@ -633,6 +643,7 @@ if __name__ == "__main__":
                 max_depth=8,
                 min_samples_leaf=30,
                 random_state=RANDOM_STATE,
+                early_stopping=False,
             )
         else:
             rf_model = RandomForestRegressor(
@@ -672,20 +683,36 @@ if __name__ == "__main__":
     print("\nTop Ridge features:")
     print(ridge_coefficients.head(20).to_string(index=False))
 
-    if rf_model is not None and hasattr(rf_model, "feature_importances_"):
-        rf_importance = np.asarray(getattr(rf_model, "feature_importances_")).ravel()
-        assert len(feature_cols) == len(rf_importance), "Feature/RF importance mismatch"
-
+    if imp_model is not None and imp_test_idx is not None:
+        # HistGradientBoostingRegressor has no feature_importances_
+        # (sklearn 1.9.0): measure held-out permutation importance on
+        # the last CV fold instead (capped for runtime).
+        n_imp = min(len(imp_test_idx), 50000)
+        imp_pos = (
+            np.arange(len(imp_test_idx))
+            if n_imp == len(imp_test_idx)
+            else np.random.default_rng(RANDOM_STATE).choice(
+                len(imp_test_idx), n_imp, replace=False
+            )
+        )
+        imp = permutation_importance(
+            imp_model,
+            X.iloc[imp_test_idx[imp_pos]],
+            y.iloc[imp_test_idx[imp_pos]],
+            n_repeats=5,
+            random_state=RANDOM_STATE,
+            n_jobs=1,
+        )
         rf_importance_df = pd.DataFrame(
             {
                 "feature": feature_cols,
-                "importance": rf_importance,
+                "importance": imp.importances_mean,
             }
         )
         rf_importance_df = rf_importance_df.sort_values("importance", ascending=False)
         rf_importance_df.to_csv(TEMPORAL_ARTIFACTS / "rf_importance.csv", index=False)
 
-        print("\nTop Tree model features:")
+        print("\nTop Tree model features (held-out permutation importance):")
         print(rf_importance_df.head(20).to_string(index=False))
 
 
@@ -694,6 +721,9 @@ if __name__ == "__main__":
     # ============================================================
 
     t0_save = time.time()
+    # NOTE: the *_1s suffix is historical (HORIZON_MS was 1000); the name is
+    # kept because scripts/export_ridge_to_kotlin.py and
+    # scripts/verify_python_kotlin_parity.py load these exact filenames.
     joblib.dump(ridge_model, TEMPORAL_ARTIFACTS / "ridge_temporal_1s.joblib")
     if rf_model is not None:
         joblib.dump(rf_model, TEMPORAL_ARTIFACTS / "rf_temporal_1s.joblib")
@@ -736,17 +766,18 @@ if __name__ == "__main__":
 
         if not args.skip_rf:
             if len(train_idx) > max_rf_rows:
-                rng = np.random.default_rng(RANDOM_STATE + 100 + fold)
+                rng = np.random.default_rng(RANDOM_STATE + fold)
                 rf_train_idx = rng.choice(train_idx, size=max_rf_rows, replace=False)
             else:
                 rf_train_idx = train_idx
 
             if args.fast_rf:
                 rf_cv = HistGradientBoostingRegressor(
-                    max_iter=60,
+                    max_iter=80,
                     max_depth=8,
                     min_samples_leaf=30,
                     random_state=RANDOM_STATE,
+                    early_stopping=False,
                 )
             else:
                 rf_cv = RandomForestRegressor(
@@ -767,7 +798,16 @@ if __name__ == "__main__":
         if rf_pred is not None:
             test["rf_pred"] = rf_pred
 
+        # Goal: pick the signal with the highest ABSOLUTE C/N0 at t+H.
+        # Models predict the delta; add it back to the current level to
+        # score in absolute space. Oracle/selection all use future_cn0.
+        test["future_cn0"] = test["Cn0DbHz"] + test["target_cn0"]
+        test["ridge_score"] = test["Cn0DbHz"] + test["ridge_pred"]
+        if rf_pred is not None:
+            test["rf_score"] = test["Cn0DbHz"] + test["rf_pred"]
+
         # Persistence baseline: current C/N0 predicts future C/N0
+        # (ranking on current Cn0DbHz IS the persistence score).
         test["persistence_pred"] = test["Cn0DbHz"]
 
         group_cols = ["device_id", "session_id", "UnixTimeMillis"]
@@ -776,20 +816,20 @@ if __name__ == "__main__":
             if len(g) < 2:
                 continue
 
-            actual_idx = g["target_cn0"].idxmax()
-            actual_best = g.loc[actual_idx, "target_cn0"]
+            actual_idx = g["future_cn0"].idxmax()
+            actual_best = g.loc[actual_idx, "future_cn0"]
             actual_best_signal = g.loc[actual_idx, SIGNAL_KEYS + ["target_cn0"]].to_dict()
             actual_signal_tuple = tuple(actual_best_signal[k] for k in SIGNAL_KEYS)
 
             persistence_idx = g["persistence_pred"].idxmax()
-            persistence_actual = g.loc[persistence_idx, "target_cn0"]
+            persistence_actual = g.loc[persistence_idx, "future_cn0"]
             persistence_regret = actual_best - persistence_actual
 
-            ridge_idx = g["ridge_pred"].idxmax()
-            ridge_actual = g.loc[ridge_idx, "target_cn0"]
+            ridge_idx = g["ridge_score"].idxmax()
+            ridge_actual = g.loc[ridge_idx, "future_cn0"]
             ridge_regret = actual_best - ridge_actual
 
-            top3_ridge = g.sort_values("ridge_pred", ascending=False).head(3)
+            top3_ridge = g.sort_values("ridge_score", ascending=False).head(3)
             top3_persistence = g.sort_values("persistence_pred", ascending=False).head(3)
 
             ridge_top3 = {signal_tuple(row) for _, row in top3_ridge.iterrows()}
@@ -812,18 +852,24 @@ if __name__ == "__main__":
                 "ridge_top1": int(signal_tuple(g.loc[ridge_idx]) == actual_signal_tuple),
                 "persistence_top3": int(actual_signal_tuple in persistence_top3),
                 "ridge_top3": int(actual_signal_tuple in ridge_top3),
+                "ridge_selected_delta": g.loc[ridge_idx, "target_cn0"],
+                "ridge_selected_abs_future": g.loc[ridge_idx, "future_cn0"],
+                "persistence_selected_delta": g.loc[persistence_idx, "target_cn0"],
+                "persistence_selected_abs_future": g.loc[persistence_idx, "future_cn0"],
             }
 
             if rf_pred is not None:
-                rf_idx = g["rf_pred"].idxmax()
-                rf_actual = g.loc[rf_idx, "target_cn0"]
+                rf_idx = g["rf_score"].idxmax()
+                rf_actual = g.loc[rf_idx, "future_cn0"]
                 rf_regret = actual_best - rf_actual
-                top3_rf = g.sort_values("rf_pred", ascending=False).head(3)
+                top3_rf = g.sort_values("rf_score", ascending=False).head(3)
                 rf_top3 = {signal_tuple(row) for _, row in top3_rf.iterrows()}
                 rec["rf_selected_cn0"] = rf_actual
                 rec["rf_regret"] = rf_regret
                 rec["rf_top1"] = int(signal_tuple(g.loc[rf_idx]) == actual_signal_tuple)
                 rec["rf_top3"] = int(actual_signal_tuple in rf_top3)
+                rec["rf_selected_delta"] = g.loc[rf_idx, "target_cn0"]
+                rec["rf_selected_abs_future"] = g.loc[rf_idx, "future_cn0"]
 
             selection_records.append(rec)
         print(f"  Selection fold {fold} complete in {time.time() - t_sel_fold:.2f}s")
