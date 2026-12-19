@@ -23,6 +23,7 @@ import org.isro.gnssoptimizer.pipeline.PipelineStatus
 import org.isro.gnssoptimizer.sensor.OrientationTracker
 import org.isro.gnssoptimizer.shadow.ShadowDiskLogger
 import org.isro.gnssoptimizer.shadow.ShadowLogConfig
+import org.isro.gnssoptimizer.shadow.LogStorageInfo
 
 class OptimizerViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -38,6 +39,9 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
 
     private val _shadowLogFolderLabel = MutableStateFlow(shadowDiskLogger.getActiveLocationLabel())
     val shadowLogFolderLabel: StateFlow<String> = _shadowLogFolderLabel.asStateFlow()
+
+    private val _shadowLogStorageInfo = MutableStateFlow(LogStorageInfo())
+    val shadowLogStorageInfo: StateFlow<LogStorageInfo> = _shadowLogStorageInfo.asStateFlow()
 
     fun setShadowLogTreeUri(uri: Uri) {
         shadowDiskLogger.setTreeUri(uri)
@@ -94,6 +98,7 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
                         _uiState.value = newState
                     }
                 }
+                _shadowLogStorageInfo.value = shadowDiskLogger.getStorageInfo()
             }
         }
     }

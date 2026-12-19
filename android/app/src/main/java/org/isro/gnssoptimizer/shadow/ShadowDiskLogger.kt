@@ -61,6 +61,11 @@ class ShadowDiskLogger(
     private var rawFileWriter: BufferedWriter? = null
     private var currentSessionDateStr: String = ""
 
+    @Volatile private var evalRowCount: Long = 0L
+    @Volatile private var dirRowCount: Long = 0L
+    @Volatile private var turnRowCount: Long = 0L
+    @Volatile private var rawRowCount: Long = 0L
+
     private val dateFormat = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US)
 
     init {
@@ -85,11 +90,59 @@ class ShadowDiskLogger(
         if (!entryChannel.trySend(LogEntry.FlushAndAwait { closeWritersInternal() }).isSuccess) {
             closeWritersInternal()
         }
+        evalRowCount = 0L
+        dirRowCount = 0L
+        turnRowCount = 0L
+        rawRowCount = 0L
     }
 
     fun getActiveLocationLabel(): String {
         val uri = treeUri ?: return DEFAULT_LOCATION_LABEL
         return queryDisplayName(uri) ?: uri.lastPathSegment ?: DEFAULT_LOCATION_LABEL
+    }
+
+    fun getStorageInfo(): LogStorageInfo {
+        val size = getTotalLogSizeBytes()
+        return LogStorageInfo(
+            evalRowCount = evalRowCount,
+            dirRowCount = dirRowCount,
+            turnRowCount = turnRowCount,
+            rawRowCount = rawRowCount,
+            totalSizeBytes = size
+        )
+    }
+
+    private fun getTotalLogSizeBytes(): Long {
+        val uri = treeUri
+        if (uri != null) {
+            return try {
+                val childDocsUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                    uri, DocumentsContract.getTreeDocumentId(uri)
+                )
+                val cursor = context.contentResolver.query(
+                    childDocsUri,
+                    arrayOf(DocumentsContract.Document.COLUMN_SIZE),
+                    null, null, null
+                )
+                var total = 0L
+                cursor?.use {
+                    val sizeCol = it.getColumnIndex(DocumentsContract.Document.COLUMN_SIZE)
+                    while (it.moveToNext()) {
+                        if (sizeCol >= 0) total += it.getLong(sizeCol)
+                    }
+                }
+                total
+            } catch (e: Exception) {
+                getLocalLogSizeBytes()
+            }
+        }
+        return getLocalLogSizeBytes()
+    }
+
+    private fun getLocalLogSizeBytes(): Long {
+        return getLogsDir().listFiles()
+            ?.filter { it.isFile && it.name.endsWith(".csv") }
+            ?.sumOf { it.length() } ?: 0L
     }
 
     private fun getLogsDir(): File {
@@ -284,7 +337,6 @@ class ShadowDiskLogger(
                     is LogEntry.EvalRecord -> {
                         val writer = ensureEvalWriter() ?: continue
                         val p = entry.pair
-                        // format: timestamp_ms,svid,constellation,initial_cn0,pred_cn0,actual_cn0,error_db,persist_error_db
                         writer.write(
                             "${p.evaluatedTimestampMs},${p.signalKey.svid},${p.signalKey.constellationType}," +
                             "${String.format(Locale.US, "%.2f", p.initialCn0)}," +
@@ -293,11 +345,11 @@ class ShadowDiskLogger(
                             "${String.format(Locale.US, "%.2f", p.errorDb)}," +
                             "${String.format(Locale.US, "%.2f", p.persistenceErrorDb)}\n"
                         )
+                        evalRowCount++
                     }
                     is LogEntry.DirectivityRecord -> {
                         val writer = ensureDirWriter() ?: continue
                         val d = entry.pair
-                        // format: timestamp_ms,svid,constellation,heading,pred_rel_gain,actual_rel_gain,error_db
                         writer.write(
                             "${d.timestampMs},${d.svid},${d.constellation}," +
                             "${String.format(Locale.US, "%.1f", d.headingDeg)}," +
@@ -305,11 +357,11 @@ class ShadowDiskLogger(
                             "${String.format(Locale.US, "%.2f", d.actualRelGainDb)}," +
                             "${String.format(Locale.US, "%.2f", d.errorDb)}\n"
                         )
+                        dirRowCount++
                     }
                     is LogEntry.TurnRecord -> {
                         val writer = ensureTurnWriter() ?: continue
                         val t = entry.record
-                        // format: timestamp_ms,target_heading,predicted_gain_db,initial_mean_cn0,final_heading,realized_gain_db,duration_ms,status
                         writer.write(
                             "${t.timestampMs}," +
                             "${String.format(Locale.US, "%.1f", t.targetHeadingDeg)}," +
@@ -319,10 +371,12 @@ class ShadowDiskLogger(
                             "${String.format(Locale.US, "%.2f", t.realizedGainDb)}," +
                             "${t.durationMs},${t.status.name}\n"
                         )
+                        turnRowCount++
                     }
                     is LogEntry.RawRecord -> {
                         val writer = ensureRawWriter() ?: continue
                         writer.write(formatRawCsvRow(entry.obs, entry.orient))
+                        rawRowCount++
                     }
                     is LogEntry.FlushAndAwait -> {
                         evalFileWriter?.flush()
@@ -527,7 +581,7 @@ class ShadowDiskLogger(
         private const val DEFAULT_LOCATION_LABEL = "App storage (shadow_logs)"
 
         val RAW_CSV_HEADER: String =
-            "timestamp_ms,constellation,svid,freq_hz,cn0,baseband_cn0,azimuth,elevation,used_in_fix,pitch_deg,roll_deg,yaw_deg,multipath_indicator,agc_db\n"
+            "timestamp_ms,constellation,svid,freq_hz,cn0,baseband_cn0,azimuth,elevation,used_in_fix,pitch_deg,roll_deg,yaw_deg,multipath_indicator,agc_db,state,has_almanac,has_ephemeris,signal_count\n"
 
         fun formatRawCsvRow(obs: SatelliteObservation, orient: OrientationData?): String {
             val pitch = orient?.pitchDeg ?: 0.0
@@ -538,7 +592,7 @@ class ShadowDiskLogger(
 
             return String.format(
                 Locale.US,
-                "%d,%d,%d,%d,%.2f,%.2f,%.1f,%.1f,%d,%.1f,%.1f,%.1f,%d,%s\n",
+                "%d,%d,%d,%d,%.2f,%.2f,%.1f,%.1f,%d,%.1f,%.1f,%.1f,%d,%s,%d,%d,%d,%d\n",
                 obs.timestampMs,
                 obs.signalKey.constellationType,
                 obs.signalKey.svid,
@@ -552,7 +606,11 @@ class ShadowDiskLogger(
                 roll,
                 yaw,
                 multipath,
-                agcStr
+                agcStr,
+                obs.state,
+                if (obs.hasAlmanac) 1 else 0,
+                if (obs.hasEphemeris) 1 else 0,
+                obs.signalCount
             )
         }
     }

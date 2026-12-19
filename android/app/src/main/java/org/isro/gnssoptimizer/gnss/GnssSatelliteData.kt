@@ -24,7 +24,8 @@ data class SatelliteObservation(
     val hasEphemeris: Boolean,
     val signalCount: Int,
     val multipathIndicator: Int = 0,
-    val agcDb: Double? = null
+    val agcDb: Double? = null,
+    val state: Int = 0
 )
 
 /**

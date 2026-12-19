@@ -118,7 +118,8 @@ class GnssRepository(private val context: Context) : GnssDataSource {
                     hasEphemeris = status.hasEphemeris,
                     signalCount = rawMeasurements.size,
                     multipathIndicator = meas.multipathIndicator,
-                    agcDb = agcDb
+                    agcDb = agcDb,
+                    state = meas.state
                 )
 
                 val track = tracks.getOrPut(key) { SatelliteTrack(key) }

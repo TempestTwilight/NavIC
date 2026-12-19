@@ -284,6 +284,7 @@ class OptimizerPipeline(
                     )
                 }
             } else {
+                turnDirectionText = "Target Heading"
                 instructionText = "Current orientation is already near optimal."
                 statusMessage = "Orientation optimal for current sky view."
             }

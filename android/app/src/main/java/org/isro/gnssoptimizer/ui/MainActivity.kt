@@ -68,6 +68,7 @@ class MainActivity : ComponentActivity() {
             GnssOptimizerTheme {
                 val state by viewModel.uiState.collectAsState()
                 val folderLabel by viewModel.shadowLogFolderLabel.collectAsState()
+                val storageInfo by viewModel.shadowLogStorageInfo.collectAsState()
                 var currentTab by remember { mutableStateOf(AppTab.DASHBOARD) }
 
                 Scaffold(
@@ -134,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                 folderLabel = folderLabel,
                                 onChooseFolderClick = { chooseShadowFolderLauncher.launch(null) },
                                 onResetFolderClick = { viewModel.resetShadowLogFolder() },
+                                storageInfo = storageInfo,
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }

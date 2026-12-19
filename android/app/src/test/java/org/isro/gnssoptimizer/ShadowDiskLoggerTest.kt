@@ -9,7 +9,7 @@ import org.junit.Test
 
 class ShadowDiskLoggerTest {
     @Test
-    fun `formatRawCsvRow includes attitude, multipath, and nullable agc`() {
+    fun `formatRawCsvRow includes attitude, multipath, nullable agc, state, almanac, ephemeris, signal_count`() {
         val obs = SatelliteObservation(
             timestampMs = 1700000000000L,
             signalKey = SignalKey(1, 12, 1575420000L),
@@ -22,7 +22,8 @@ class ShadowDiskLoggerTest {
             hasEphemeris = true,
             signalCount = 8,
             multipathIndicator = 1,
-            agcDb = null
+            agcDb = null,
+            state = 0x1000
         )
         val orient = OrientationData(
             azimuthDeg = 90.0,
@@ -33,7 +34,7 @@ class ShadowDiskLoggerTest {
         )
         val row = ShadowDiskLogger.formatRawCsvRow(obs, orient)
         assertEquals(
-            "1700000000000,1,12,1575420000,34.50,31.00,180.0,45.0,1,-15.5,4.2,90.0,1,\n",
+            "1700000000000,1,12,1575420000,34.50,31.00,180.0,45.0,1,-15.5,4.2,90.0,1,,4096,1,1,8\n",
             row
         )
     }

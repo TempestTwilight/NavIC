@@ -102,3 +102,14 @@ data class ShadowLogConfig(
     val isCsvLoggingEnabled: Boolean = true,
     val isRawGnssLoggingEnabled: Boolean = false
 )
+
+data class LogStorageInfo(
+    val evalRowCount: Long = 0L,
+    val dirRowCount: Long = 0L,
+    val turnRowCount: Long = 0L,
+    val rawRowCount: Long = 0L,
+    val totalSizeBytes: Long = 0L
+) {
+    val totalRows: Long get() = evalRowCount + dirRowCount + turnRowCount + rawRowCount
+    val sizeKb: Double get() = totalSizeBytes / 1024.0
+}

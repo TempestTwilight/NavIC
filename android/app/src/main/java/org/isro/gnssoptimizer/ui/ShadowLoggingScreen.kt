@@ -15,6 +15,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import org.isro.gnssoptimizer.shadow.LogStorageInfo
 import org.isro.gnssoptimizer.shadow.ShadowEvaluationPair
 import org.isro.gnssoptimizer.shadow.ShadowLogConfig
 import org.isro.gnssoptimizer.shadow.ShadowMetrics
@@ -30,6 +31,7 @@ fun ShadowLoggingScreen(
     folderLabel: String = "",
     onChooseFolderClick: () -> Unit = {},
     onResetFolderClick: () -> Unit = {},
+    storageInfo: LogStorageInfo = LogStorageInfo(),
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
@@ -183,6 +185,14 @@ fun ShadowLoggingScreen(
         }
         item {
             ExportLogsButton(onExportClick = onExportClick)
+        }
+
+        // ================= STORAGE INDICATOR =================
+        item {
+            ShadowSectionTitle("DATA STORAGE")
+        }
+        item {
+            StorageInfoCard(storageInfo = storageInfo, config = config)
         }
 
         // ================= REAL-TIME FEED =================
@@ -541,6 +551,78 @@ private fun ValueColumn(
             color = valueColor,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
+            fontFamily = FontFamily.Monospace
+        )
+    }
+}
+
+// ================= STORAGE INDICATOR =================
+@Composable
+private fun StorageInfoCard(storageInfo: LogStorageInfo, config: ShadowLogConfig) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        color = CardBg,
+        shape = RoundedCornerShape(8.dp),
+        border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = "TOTAL ROWS",
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp
+                )
+                Text(
+                    text = "DISK: ${String.format(Locale.US, "%.1f KB", storageInfo.sizeKb)}",
+                    color = TextSecondary,
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace
+                )
+            }
+            Text(
+                text = "${storageInfo.totalRows}",
+                color = TextPrimary,
+                fontSize = 20.sp,
+                fontWeight = FontWeight.Bold,
+                fontFamily = FontFamily.Monospace
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            StorageRow("Eval pairs", storageInfo.evalRowCount)
+            StorageRow("Directivity", storageInfo.dirRowCount)
+            StorageRow("Turn records", storageInfo.turnRowCount)
+            if (config.isRawGnssLoggingEnabled) {
+                StorageRow("Raw GNSS", storageInfo.rawRowCount)
+            }
+        }
+    }
+}
+
+@Composable
+private fun StorageRow(label: String, count: Long) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = label,
+            color = TextSecondary,
+            fontSize = 11.sp
+        )
+        Text(
+            text = "$count",
+            color = TextPrimary,
+            fontSize = 11.sp,
             fontFamily = FontFamily.Monospace
         )
     }
