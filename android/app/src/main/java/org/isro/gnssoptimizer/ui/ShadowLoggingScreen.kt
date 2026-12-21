@@ -7,6 +7,10 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -28,12 +32,14 @@ fun ShadowLoggingScreen(
     config: ShadowLogConfig,
     onConfigChanged: (ShadowLogConfig) -> Unit,
     onExportClick: () -> Unit = {},
+    onClearLogsClick: () -> Unit = {},
     folderLabel: String = "",
     onChooseFolderClick: () -> Unit = {},
     onResetFolderClick: () -> Unit = {},
     storageInfo: LogStorageInfo = LogStorageInfo(),
     modifier: Modifier = Modifier
 ) {
+    var showClearConfirm by remember { mutableStateOf(false) }
     LazyColumn(
         modifier = modifier
             .fillMaxSize()
@@ -184,7 +190,10 @@ fun ShadowLoggingScreen(
             )
         }
         item {
-            ExportLogsButton(onExportClick = onExportClick)
+            ExportLogsButton(
+                onExportClick = onExportClick,
+                onClearLogsClick = { showClearConfirm = true }
+            )
         }
 
         // ================= STORAGE INDICATOR =================
@@ -232,6 +241,36 @@ fun ShadowLoggingScreen(
                 RealtimePairItem(pair = pair)
             }
         }
+    }
+
+    if (showClearConfirm) {
+        AlertDialog(
+            onDismissRequest = { showClearConfirm = false },
+            containerColor = CardBg,
+            title = { Text("Delete all shadow CSV logs?", color = TextPrimary) },
+            text = {
+                Text(
+                    "This deletes all logged CSV and ZIP files in app storage and the selected folder.",
+                    color = TextSecondary,
+                    fontSize = 13.sp
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showClearConfirm = false
+                        onClearLogsClick()
+                    }
+                ) {
+                    Text("Delete", color = RedAlert, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showClearConfirm = false }) {
+                    Text("Cancel", color = TextSecondary)
+                }
+            }
+        )
     }
 }
 
@@ -643,7 +682,10 @@ private fun getConstellationName(type: Int): String {
 
 // ================= CSV EXPORT (audit §17 P3) =================
 @Composable
-private fun ExportLogsButton(onExportClick: () -> Unit) {
+private fun ExportLogsButton(
+    onExportClick: () -> Unit,
+    onClearLogsClick: () -> Unit = {}
+) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = CardBg,
@@ -662,21 +704,38 @@ private fun ExportLogsButton(onExportClick: () -> Unit) {
                 letterSpacing = 0.8.sp
             )
             Text(
-                text = "Zip every shadow CSV on disk and share it.",
+                text = "Zip every shadow CSV on disk and share it, or clear saved logs.",
                 color = TextSecondary,
                 fontSize = 11.sp
             )
-            OutlinedButton(
-                onClick = onExportClick,
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                colors = ButtonDefaults.outlinedButtonColors(
-                    contentColor = CyanAccent,
-                    containerColor = CyanAccent.copy(alpha = 0.08f)
-                ),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
-                shape = RoundedCornerShape(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text("Share shadow logs (.zip)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                OutlinedButton(
+                    onClick = onExportClick,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = CyanAccent,
+                        containerColor = CyanAccent.copy(alpha = 0.08f)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("Share (.zip)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
+                OutlinedButton(
+                    onClick = onClearLogsClick,
+                    modifier = Modifier.weight(1f),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = RedAlert,
+                        containerColor = RedAlert.copy(alpha = 0.08f)
+                    ),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, RedAlert.copy(alpha = 0.5f)),
+                    shape = RoundedCornerShape(8.dp)
+                ) {
+                    Text("Clear logs", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                }
             }
         }
     }

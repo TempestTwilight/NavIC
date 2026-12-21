@@ -54,10 +54,11 @@ data class OptimizerUiState(
     val lagWarmupSeconds: Int = 0, // 0 to 10
     val isLagHistoryReady: Boolean = false,
 
-    // Current orientation
+    // Current orientation (body frame for ML/CSV; displayHeadingDeg for UI compass)
     val azimuthDeg: Double = 0.0,
     val pitchDeg: Double = 0.0,
     val rollDeg: Double = 0.0,
+    val displayHeadingDeg: Double = 0.0,
 
     // Current signal
     val currentMeanCn0: Double = 0.0,

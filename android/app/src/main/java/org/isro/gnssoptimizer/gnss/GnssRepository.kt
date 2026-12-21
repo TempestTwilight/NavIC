@@ -37,6 +37,8 @@ class GnssRepository(private val context: Context) : GnssDataSource {
     @Volatile override var totalSatellitesUsedInFix: Int = 0
     @Volatile override var totalSatellitesWithMeasurements: Int = 0
     @Volatile var isGnssActive: Boolean = false
+    @Volatile var isGpsProviderEnabled: Boolean = true
+        private set
 
     var onEpochReceived: ((List<SatelliteObservation>) -> Unit)? = null
     var onStatusChanged: ((visibleCount: Int, inFixCount: Int) -> Unit)? = null
@@ -141,19 +143,24 @@ class GnssRepository(private val context: Context) : GnssDataSource {
     fun start() {
         if (isGnssActive) return
         try {
+            // Request location updates to actively spin up the GNSS receiver
+            val gpsEnabled = locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)
+            isGpsProviderEnabled = gpsEnabled
+            if (!gpsEnabled) {
+                isGnssActive = false
+                Log.w("GnssRepository", "GPS_PROVIDER is disabled; turn on Location.")
+                return
+            }
+
             locationManager.registerGnssStatusCallback(gnssStatusCallback, mainHandler)
             locationManager.registerGnssMeasurementsCallback(measurementsCallback, mainHandler)
-
-            // Request location updates to actively spin up the GNSS receiver
-            if (locationManager.isProviderEnabled(LocationManager.GPS_PROVIDER)) {
-                locationManager.requestLocationUpdates(
-                    LocationManager.GPS_PROVIDER,
-                    1000L,
-                    0f,
-                    locationListener,
-                    Looper.getMainLooper()
-                )
-            }
+            locationManager.requestLocationUpdates(
+                LocationManager.GPS_PROVIDER,
+                1000L,
+                0f,
+                locationListener,
+                Looper.getMainLooper()
+            )
             isGnssActive = true
             Log.i("GnssRepository", "GNSS callbacks registered successfully.")
         } catch (e: Exception) {

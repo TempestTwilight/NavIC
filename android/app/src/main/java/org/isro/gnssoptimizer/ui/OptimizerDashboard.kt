@@ -41,6 +41,7 @@ import kotlin.math.sin
 @Composable
 fun OptimizerDashboard(
     state: OptimizerUiState,
+    onGrantPermissionClick: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     // Feature inspector (audit §15.2): which breakdown, if any, is open. Local UI
@@ -62,7 +63,10 @@ fun OptimizerDashboard(
             // ================= STATUS BANNER (only when non-nominal) =================
             if (state.status != PipelineStatus.MONITORING || state.environmentCondition != EnvironmentCondition.OPEN_SKY) {
                 item {
-                    StatusBanner(state)
+                    StatusBanner(
+                        state = state,
+                        onGrantPermissionClick = onGrantPermissionClick
+                    )
                 }
             }
 
@@ -76,7 +80,7 @@ fun OptimizerDashboard(
                 item {
                     SkyCompass(
                         points = state.skyPoints,
-                        currentHeadingDeg = state.azimuthDeg,
+                        currentHeadingDeg = state.displayHeadingDeg,
                         bestHeadingDeg = if (state.isDegradationPredicted) state.bestYawDeg else null
                     )
                 }
@@ -239,7 +243,10 @@ fun HeaderSection(state: OptimizerUiState) {
 }
 
 @Composable
-fun StatusBanner(state: OptimizerUiState) {
+fun StatusBanner(
+    state: OptimizerUiState,
+    onGrantPermissionClick: () -> Unit = {}
+) {
     if (state.status == PipelineStatus.MONITORING && state.environmentCondition == EnvironmentCondition.OPEN_SKY) {
         return
     }
@@ -267,6 +274,20 @@ fun StatusBanner(state: OptimizerUiState) {
                         color = TextSecondary,
                         fontSize = 11.sp
                     )
+                }
+                if (state.status == PipelineStatus.PERMISSION_REQUIRED) {
+                    Spacer(modifier = Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onGrantPermissionClick,
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = CyanAccent,
+                            containerColor = CyanAccent.copy(alpha = 0.08f)
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, CyanAccent.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(6.dp)
+                    ) {
+                        Text("Grant Location Permission", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
                 }
                 if (state.status == PipelineStatus.INITIALIZING) {
                     LinearProgressIndicator(
@@ -536,92 +557,6 @@ fun HeroPredictionRecommendationCard(state: OptimizerUiState) {
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-            }
-        }
-    }
-}
-
-// ================= CARD 4: TEMPORAL PREDICTION =================
-@Composable
-fun TemporalPredictionCard(modifier: Modifier = Modifier, state: OptimizerUiState) {
-    val delta = state.predictedDeltaTemporal
-    val deltaColor = if (delta >= 0) GreenSignal else if (delta > -1.5) YellowWarning else RedAlert
-    val deltaSign = if (delta >= 0) "+" else ""
-
-    DashboardCard(modifier = modifier, title = "Temporal (t+1s)") {
-        Text(
-            text = if (state.bufferProgressSeconds >= 30) String.format("%.1f dB-Hz", state.predictedCn0Temporal) else "Buffering...",
-            color = TextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = if (state.bufferProgressSeconds >= 30) "Δ $deltaSign${String.format("%.1f", delta)} dB-Hz" else "Horizon: 1000ms",
-            color = deltaColor,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold
-        )
-    }
-}
-
-// ================= CARD 5: ORIENTATION MODEL =================
-@Composable
-fun OrientationModelCard(modifier: Modifier = Modifier, state: OptimizerUiState) {
-    DashboardCard(modifier = modifier, title = "Target Heading") {
-        Text(
-            text = if (state.isDegradationPredicted) "${state.bestYawDeg.roundToInt()}°" else "Optimal",
-            color = if (state.isDegradationPredicted) CyanAccent else GreenSignal,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
-            fontFamily = FontFamily.Monospace
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        Text(
-            text = "Current: ${state.azimuthDeg.roundToInt()}°",
-            color = TextSecondary,
-            fontSize = 12.sp
-        )
-    }
-}
-
-// ================= CARD 6: RECOMMENDATION =================
-@Composable
-fun RecommendationCard(state: OptimizerUiState) {
-    DashboardCard(modifier = Modifier.fillMaxWidth(), title = "Orientation Recommendation") {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = state.turnDirectionText,
-                    color = if (state.isDegradationPredicted) CyanAccent else GreenSignal,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = state.recommendationInstruction,
-                    color = TextSecondary,
-                    fontSize = 12.sp
-                )
-            }
-            Surface(
-                color = MutedBg,
-                shape = RoundedCornerShape(8.dp),
-                border = androidx.compose.foundation.BorderStroke(1.dp, CardBorder)
-            ) {
-                Text(
-                    text = state.turnDegreesText,
-                    color = if (state.deltaYawDeg != 0.0) CyanAccent else TextSecondary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
             }
         }

@@ -3,7 +3,9 @@ package org.isro.gnssoptimizer.ui
 import android.Manifest
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
@@ -121,6 +123,7 @@ class MainActivity : ComponentActivity() {
                         AppTab.DASHBOARD -> {
                             OptimizerDashboard(
                                 state = state,
+                                onGrantPermissionClick = { requestOrOpenLocationSettings() },
                                 modifier = Modifier.padding(innerPadding)
                             )
                         }
@@ -132,6 +135,7 @@ class MainActivity : ComponentActivity() {
                                     viewModel.updateShadowConfig(newConfig)
                                 },
                                 onExportClick = { viewModel.shareShadowLogs() },
+                                onClearLogsClick = { viewModel.clearShadowLogs() },
                                 folderLabel = folderLabel,
                                 onChooseFolderClick = { chooseShadowFolderLauncher.launch(null) },
                                 onResetFolderClick = { viewModel.resetShadowLogFolder() },
@@ -147,9 +151,6 @@ class MainActivity : ComponentActivity() {
 
     override fun onStart() {
         super.onStart()
-        if (hasLocationPermission()) {
-            viewModel.startTracking()
-        }
     }
 
     override fun onResume() {
@@ -167,6 +168,23 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         viewModel.stopTracking()
+    }
+
+    private fun requestOrOpenLocationSettings() {
+        if (shouldShowRequestPermissionRationale(Manifest.permission.ACCESS_FINE_LOCATION)) {
+            requestPermissionLauncher.launch(
+                arrayOf(
+                    Manifest.permission.ACCESS_FINE_LOCATION,
+                    Manifest.permission.ACCESS_COARSE_LOCATION
+                )
+            )
+        } else {
+            val intent = Intent(
+                Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+                Uri.fromParts("package", packageName, null)
+            )
+            startActivity(intent)
+        }
     }
 
     private fun hasLocationPermission(): Boolean {

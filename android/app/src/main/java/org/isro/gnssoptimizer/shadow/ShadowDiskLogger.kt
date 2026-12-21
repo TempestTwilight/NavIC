@@ -43,6 +43,8 @@ class ShadowDiskLogger(
     private val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     @Volatile var treeUri: Uri? = null
         private set
+    @Volatile var isUsingFallbackStorage: Boolean = false
+        private set
 
     private sealed interface LogEntry {
         data class EvalRecord(val pair: ShadowEvaluationPair) : LogEntry
@@ -82,6 +84,7 @@ class ShadowDiskLogger(
 
     fun setTreeUri(uri: Uri?) {
         treeUri = uri
+        isUsingFallbackStorage = false
         prefs.edit().apply {
             if (uri != null) putString(KEY_TREE_URI, uri.toString()) else remove(KEY_TREE_URI)
         }.apply()
@@ -98,7 +101,8 @@ class ShadowDiskLogger(
 
     fun getActiveLocationLabel(): String {
         val uri = treeUri ?: return DEFAULT_LOCATION_LABEL
-        return queryDisplayName(uri) ?: uri.lastPathSegment ?: DEFAULT_LOCATION_LABEL
+        val base = queryDisplayName(uri) ?: uri.lastPathSegment ?: DEFAULT_LOCATION_LABEL
+        return formatLocationLabel(base, isUsingFallbackStorage)
     }
 
     fun getStorageInfo(): LogStorageInfo {
@@ -157,8 +161,15 @@ class ShadowDiskLogger(
         val uri = treeUri
         return if (uri != null) {
             val writer = openSafCsvWriter(uri, fileName, header)
-            writer ?: openLocalCsvWriter(fileName, header)
+            if (writer != null) {
+                isUsingFallbackStorage = false
+                writer
+            } else {
+                isUsingFallbackStorage = true
+                openLocalCsvWriter(fileName, header)
+            }
         } else {
+            isUsingFallbackStorage = false
             openLocalCsvWriter(fileName, header)
         }
     }
@@ -447,8 +458,15 @@ class ShadowDiskLogger(
      */
     suspend fun flushAndZipLogs(): File? {
         // Channel order guarantees all queued records land on disk before the flush.
-        suspendCoroutine<Unit> { cont ->
-            entryChannel.trySend(LogEntry.FlushAndAwait { cont.resume(Unit) })
+        // Use send() (not trySend) so a full channel back-pressures instead of hanging.
+        val flushed = runCatching {
+            kotlinx.coroutines.CompletableDeferred<Unit>().also { deferred ->
+                entryChannel.send(LogEntry.FlushAndAwait { deferred.complete(Unit) })
+                deferred.await()
+            }
+        }.isSuccess
+        if (!flushed) {
+            Log.w(TAG, "Log channel closed before flushAndZipLogs completed")
         }
 
         var csvs: List<Pair<String, InputStream>> = emptyList()
@@ -496,6 +514,76 @@ class ShadowDiskLogger(
             return null
         }
         return zipFile
+    }
+
+    /**
+     * Close active writers, reset session counters/date, and delete all shadow CSV/ZIP files
+     * inside the consumer coroutine so no in-flight write can race file deletion.
+     */
+    suspend fun clearLogs(): Int {
+        val deleted = kotlinx.coroutines.CompletableDeferred<Int>()
+        val sent = runCatching {
+            entryChannel.send(LogEntry.FlushAndAwait {
+                closeWritersInternal()
+                currentSessionDateStr = ""
+                evalRowCount = 0L
+                dirRowCount = 0L
+                turnRowCount = 0L
+                rawRowCount = 0L
+
+                var count = deleteLocalLogFiles(getLogsDir())
+                val activeTree = treeUri
+                if (activeTree != null) {
+                    count += deleteSafCsvFiles(context.contentResolver, activeTree)
+                }
+                deleted.complete(count)
+            })
+        }.isSuccess
+        return if (sent) deleted.await() else 0
+    }
+
+    private fun deleteSafCsvFiles(resolver: ContentResolver, treeUri: Uri): Int {
+        var count = 0
+        try {
+            val childDocsUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+                treeUri,
+                DocumentsContract.getTreeDocumentId(treeUri)
+            )
+            val projection = arrayOf(
+                DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                DocumentsContract.Document.COLUMN_DISPLAY_NAME
+            )
+            val toDelete = ArrayList<Uri>()
+            resolver.query(childDocsUri, projection, null, null, null)?.use { cursor ->
+                val idCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                val nameCol = cursor.getColumnIndex(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+                while (cursor.moveToNext()) {
+                    val name = cursor.getString(nameCol)
+                    if (name != null && name.endsWith(".csv")) {
+                        toDelete.add(
+                            DocumentsContract.buildDocumentUriUsingTree(
+                                treeUri,
+                                cursor.getString(idCol)
+                            )
+                        )
+                    }
+                }
+            }
+            for (docUri in toDelete) {
+                try {
+                    if (DocumentsContract.deleteDocument(resolver, docUri)) count++
+                } catch (e: SecurityException) {
+                    Log.e(TAG, "SecurityException deleting SAF doc $docUri", e)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed deleting SAF doc $docUri", e)
+                }
+            }
+        } catch (e: SecurityException) {
+            Log.e(TAG, "SecurityException listing SAF tree for clearLogs", e)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed clearing SAF logs", e)
+        }
+        return count
     }
 
     private fun listSafCsvStreams(resolver: ContentResolver, treeUri: Uri): List<Pair<String, InputStream>> {
@@ -582,6 +670,20 @@ class ShadowDiskLogger(
 
         val RAW_CSV_HEADER: String =
             "timestamp_ms,constellation,svid,freq_hz,cn0,baseband_cn0,azimuth,elevation,used_in_fix,pitch_deg,roll_deg,yaw_deg,multipath_indicator,agc_db,state,has_almanac,has_ephemeris,signal_count\n"
+
+        fun formatLocationLabel(baseLabel: String, usingFallback: Boolean): String =
+            if (usingFallback) "$baseLabel (fallback: app storage)" else baseLabel
+
+        fun deleteLocalLogFiles(dir: File): Int {
+            val files = dir.listFiles { f ->
+                f.isFile && (f.name.endsWith(".csv") || f.name.endsWith(".zip"))
+            } ?: return 0
+            var count = 0
+            for (f in files) {
+                if (f.delete()) count++
+            }
+            return count
+        }
 
         fun formatRawCsvRow(obs: SatelliteObservation, orient: OrientationData?): String {
             val pitch = orient?.pitchDeg ?: 0.0

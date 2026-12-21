@@ -26,7 +26,7 @@ object EnvironmentClassifier {
             return if (secondsWithoutMeasurements >= 5L) {
                 EnvironmentAssessment(
                     EnvironmentCondition.INDOOR_OR_BLOCKED,
-                    "No GNSS signals for ${secondsWithoutMeasurements}s (likely indoors or heavy roof cover)."
+                    "No GNSS signals for ${secondsWithoutMeasurements}s — move outdoors or near a window."
                 )
             } else {
                 EnvironmentAssessment(
@@ -40,7 +40,7 @@ object EnvironmentClassifier {
         if (inFixCount == 0 && meanCn0 < 20.0) {
             return EnvironmentAssessment(
                 EnvironmentCondition.INDOOR_OR_BLOCKED,
-                "0 satellites in fix and very weak C/N₀ (${String.format("%.1f", meanCn0)} dB-Hz) — likely indoors."
+                "0 satellites in fix and very weak C/N₀ (${String.format("%.1f", meanCn0)} dB-Hz) — move outdoors or near a window."
             )
         }
 

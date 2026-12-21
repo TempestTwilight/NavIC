@@ -38,4 +38,31 @@ class ShadowDiskLoggerTest {
             row
         )
     }
+
+    @Test
+    fun `formatLocationLabel appends fallback suffix only when using fallback`() {
+        assertEquals("MyLogs", ShadowDiskLogger.formatLocationLabel("MyLogs", false))
+        assertEquals(
+            "MyLogs (fallback: app storage)",
+            ShadowDiskLogger.formatLocationLabel("MyLogs", true)
+        )
+    }
+
+    @Test
+    fun `deleteLocalLogFiles deletes csv and zip only`() {
+        val dir = java.nio.file.Files.createTempDirectory("shadow_clear_test_").toFile()
+        try {
+            val csv = java.io.File(dir, "gnss_raw_1.csv").apply { writeText("a,b\n") }
+            val zip = java.io.File(dir, "shadow_logs_1.zip").apply { writeText("pk") }
+            val keep = java.io.File(dir, "notes.txt").apply { writeText("keep") }
+
+            val deleted = ShadowDiskLogger.deleteLocalLogFiles(dir)
+            assertEquals(2, deleted)
+            assertEquals(false, csv.exists())
+            assertEquals(false, zip.exists())
+            assertEquals(true, keep.exists())
+        } finally {
+            dir.deleteRecursively()
+        }
+    }
 }

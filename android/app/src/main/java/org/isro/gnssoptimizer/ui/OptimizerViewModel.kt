@@ -58,7 +58,8 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
             _uiState.value = _uiState.value.copy(
                 azimuthDeg = orient.azimuthDeg,
                 pitchDeg = orient.pitchDeg,
-                rollDeg = orient.rollDeg
+                rollDeg = orient.rollDeg,
+                displayHeadingDeg = orient.displayHeadingDeg
             )
         }
 
@@ -86,20 +87,47 @@ class OptimizerViewModel(application: Application) : AndroidViewModel(applicatio
     fun startTracking() {
         orientationTracker.start()
         gnssRepository.start()
+        if (!gnssRepository.isGpsProviderEnabled) {
+            _uiState.value = _uiState.value.copy(
+                status = PipelineStatus.INSUFFICIENT_DATA,
+                statusMessage = "Location (GPS) is turned off. Enable Location in system settings."
+            )
+        } else if (_uiState.value.status == PipelineStatus.PERMISSION_REQUIRED) {
+            _uiState.value = _uiState.value.copy(
+                status = PipelineStatus.INITIALIZING,
+                statusMessage = "Permission granted. Acquiring GNSS signals..."
+            )
+        }
         watchdogJob?.cancel()
         watchdogJob = viewModelScope.launch(Dispatchers.Default) {
             while (true) {
                 delay(1000L)
-                pipelineMutex.withLock {
-                    val now = System.currentTimeMillis()
-                    val last = _uiState.value.lastUpdateEpochMs
-                    if (last == 0L || (now - last) >= 1500L) {
-                        val newState = pipeline.processEpoch(emptyList(), orientationTracker.currentOrientation, now)
-                        _uiState.value = newState
+                if (!gnssRepository.isGpsProviderEnabled) {
+                    _uiState.value = _uiState.value.copy(
+                        status = PipelineStatus.INSUFFICIENT_DATA,
+                        statusMessage = "Location (GPS) is turned off. Enable Location in system settings."
+                    )
+                } else {
+                    pipelineMutex.withLock {
+                        val now = System.currentTimeMillis()
+                        val last = _uiState.value.lastUpdateEpochMs
+                        if (last == 0L || (now - last) >= 1500L) {
+                            val newState = pipeline.processEpoch(emptyList(), orientationTracker.currentOrientation, now)
+                            _uiState.value = newState
+                        }
                     }
                 }
                 _shadowLogStorageInfo.value = shadowDiskLogger.getStorageInfo()
+                _shadowLogFolderLabel.value = shadowDiskLogger.getActiveLocationLabel()
             }
+        }
+    }
+
+    fun clearShadowLogs() {
+        viewModelScope.launch(Dispatchers.IO) {
+            shadowDiskLogger.clearLogs()
+            _shadowLogStorageInfo.value = shadowDiskLogger.getStorageInfo()
+            _shadowLogFolderLabel.value = shadowDiskLogger.getActiveLocationLabel()
         }
     }
 

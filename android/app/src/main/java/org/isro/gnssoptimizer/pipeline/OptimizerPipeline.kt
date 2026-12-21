@@ -27,6 +27,11 @@ class OptimizerPipeline(
     private var firstEpochTimestampMs: Long = 0L
     private var lastMeasurementTimestampMs: Long = 0L
 
+    // Hysteresis / anti-jitter state (reset on empty epochs)
+    private var isDegradationActive: Boolean = false
+    private var activeRecommendedYaw: Double? = null
+    private var lastRecommendationChangeMs: Long = 0L
+
     // Preallocated buffers for zero-allocation inference in hot loops
     private val temporalFeatureBuffer = DoubleArray(temporalModel.numFeatures)
     private val orientationFeatureBuffer = DoubleArray(orientationModel.numFeatures)
@@ -59,6 +64,9 @@ class OptimizerPipeline(
         val env = EnvironmentClassifier.classify(currentObs, visibleCount, fixCount, secondsWithoutMeas)
 
         if (currentObs.isEmpty()) {
+            isDegradationActive = false
+            activeRecommendedYaw = null
+            lastRecommendationChangeMs = 0L
             return OptimizerUiState(
                 status = PipelineStatus.INSUFFICIENT_DATA,
                 statusMessage = env.detail,
@@ -70,6 +78,7 @@ class OptimizerPipeline(
                 azimuthDeg = orientation.azimuthDeg,
                 pitchDeg = orientation.pitchDeg,
                 rollDeg = orientation.rollDeg,
+                displayHeadingDeg = orientation.displayHeadingDeg,
                 satellitesVisible = visibleCount,
                 satellitesWithMeasurements = measuredCount,
                 satellitesUsedInFix = fixCount,
@@ -104,6 +113,7 @@ class OptimizerPipeline(
                 azimuthDeg = orientation.azimuthDeg,
                 pitchDeg = orientation.pitchDeg,
                 rollDeg = orientation.rollDeg,
+                displayHeadingDeg = orientation.displayHeadingDeg,
                 currentMeanCn0 = currentMeanCn0,
                 signalQuality = quality,
                 satellitesVisible = visibleCount,
@@ -167,8 +177,14 @@ class OptimizerPipeline(
             0.0
         }
         val predictedCn0 = currentMeanCn0 + deltaCn0
-        // Degradation condition: predicted drop >= 1.5 dB-Hz OR absolute weak signal < 28 dB-Hz
-        val isDegradation = (deltaCn0 <= -1.5) || (currentMeanCn0 < 28.0)
+        // Degradation hysteresis: enter <= -1.5 dB-Hz drop or < 28 dB-Hz;
+        // exit only when drop > -0.8 dB-Hz and mean >= 29.5 dB-Hz.
+        isDegradationActive = if (isDegradationActive) {
+            (deltaCn0 <= -0.8) || (currentMeanCn0 < 29.5)
+        } else {
+            (deltaCn0 <= -1.5) || (currentMeanCn0 < 28.0)
+        }
+        val isDegradation = isDegradationActive
 
         // ==========================================
         // STAGE 2: CONDITIONAL ORIENTATION MODEL
@@ -248,26 +264,56 @@ class OptimizerPipeline(
             }
 
             candidateResults = evaluated
-            bestYaw = bestAngle
 
             // Find candidate closest to current yaw for baseline comparison
             val currentCandidate = evaluated.minByOrNull {
                 abs(FeatureEngineering.circularDeltaDeg(it.angleDeg, orientation.azimuthDeg))
             }
             val currentCandCn0 = currentCandidate?.meanCn0 ?: currentMeanCn0
-            improvementDb = (maxCandidateCn0 - currentCandCn0).coerceAtLeast(0.0)
 
+            // Heading stickiness: keep activeRecommendedYaw unless a new candidate beats it
+            // by >= 0.5 dB-Hz OR the active recommendation has been held >= 4s and is beaten.
+            val prevYaw = activeRecommendedYaw
+            val prevCandidate = prevYaw?.let { p -> evaluated.firstOrNull { it.angleDeg == p } }
+            val chosenYaw = if (prevCandidate != null) {
+                val gainOverPrev = maxCandidateCn0 - prevCandidate.meanCn0
+                val heldMs = nowMs - lastRecommendationChangeMs
+                if (bestAngle != prevYaw && (gainOverPrev >= 0.5 || (heldMs >= 4_000L && gainOverPrev > 0.0))) {
+                    bestAngle
+                } else {
+                    prevYaw
+                }
+            } else {
+                bestAngle
+            }
+            val chosenCandidate = evaluated.firstOrNull { it.angleDeg == chosenYaw }
+            val chosenCandCn0 = chosenCandidate?.meanCn0 ?: maxCandidateCn0
+
+            bestYaw = chosenYaw
+            improvementDb = (chosenCandCn0 - currentCandCn0).coerceAtLeast(0.0)
             deltaYaw = FeatureEngineering.circularDeltaDeg(bestYaw, orientation.azimuthDeg)
 
-            // Compute top orientation features for the best candidate
+            // Compute top orientation features for the chosen candidate
             if (currentObs.isNotEmpty()) {
                 buildOrientationFeatures(currentObs.first(), bestYaw, orientationFeatureBuffer)
                 allOrientContributors = orientationModel.allContributions(orientationFeatureBuffer)
                 topOrientContributors = allOrientContributors.take(3)
             }
 
-            if (abs(deltaYaw) > 10.0 && improvementDb >= 0.5) {
+            if (abs(deltaYaw) <= 10.0) {
+                activeRecommendedYaw = null
+                lastRecommendationChangeMs = 0L
+                turnDirectionText = "Aligned — Hold Heading"
+                instructionText = "You are aligned with the best heading for the current sky view."
+                statusMessage = "Aligned with optimal heading."
+            } else if (improvementDb >= 0.5) {
                 currentStatus = PipelineStatus.RECOMMENDATION_READY
+                val yawChanged = (prevYaw == null) || abs(FeatureEngineering.circularDeltaDeg(bestYaw, prevYaw)) > 1.0
+                activeRecommendedYaw = bestYaw
+                if (yawChanged) {
+                    lastRecommendationChangeMs = nowMs
+                }
+
                 val dir = if (deltaYaw > 0) "Right" else "Left"
                 val deg = abs(deltaYaw).roundToInt()
                 turnDirectionText = "Turn $dir $deg°"
@@ -275,7 +321,9 @@ class OptimizerPipeline(
                 instructionText = "Rotate phone $dir by $deg° to face bearing ${bestYaw.roundToInt()}° (gain: +${String.format("%.1f", improvementDb)} dB-Hz)"
                 statusMessage = "Optimization complete: $instructionText"
 
-                if (shadowConfig.isEvaluationActive) {
+                // Only issue a shadow turn record when the target heading actually changes
+                // (prevents 1Hz SUPERSEDED flood in ShadowEvaluationEngine).
+                if (shadowConfig.isEvaluationActive && yawChanged) {
                     shadowEngine.onTurnRecommendationIssued(
                         timestampMs = nowMs,
                         targetHeadingDeg = bestYaw,
@@ -284,10 +332,15 @@ class OptimizerPipeline(
                     )
                 }
             } else {
-                turnDirectionText = "Target Heading"
+                activeRecommendedYaw = null
+                lastRecommendationChangeMs = 0L
+                turnDirectionText = "Near Optimal"
                 instructionText = "Current orientation is already near optimal."
                 statusMessage = "Orientation optimal for current sky view."
             }
+        } else {
+            activeRecommendedYaw = null
+            lastRecommendationChangeMs = 0L
         }
 
         // Fetch updated comprehensive shadow metrics
@@ -306,6 +359,7 @@ class OptimizerPipeline(
             azimuthDeg = orientation.azimuthDeg,
             pitchDeg = orientation.pitchDeg,
             rollDeg = orientation.rollDeg,
+            displayHeadingDeg = orientation.displayHeadingDeg,
             currentMeanCn0 = currentMeanCn0,
             signalQuality = quality,
             satellitesVisible = visibleCount,
